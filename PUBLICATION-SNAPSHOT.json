@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "edition": "peer",
-  "sourceRepository": "https://github.com/codex-lm/casholoco-open",
-  "sourceCommit": "6f17d728aba41fe861eaf14185cad78469555cec",
+  "sourceRepository": "https://github.com/Predira/casholoco-open",
+  "sourceCommit": "a72df9407f48ab6fc1fdb8e692b61534a73a1ff3",
   "filesSha256": {
-    "assets/index-CmzaLrtl.js": "48b029c0ce70f79d727f69655c7ff2e6b6d576bf8e3b359ccbd635a481182753",
-    "assets/style-BoftwL9y.css": "795073e7007f077cb11da1f24b55c435f87d8385ffc7f41f6b4b329c73622206",
     "ASSETS-LICENSE.md": "387a65aeb922beb6a832a34de6a239d80455d4649062c845a9c4c98e52bfc37d",
+    "assets/index-DkJWfSDH.js": "148abd7398e6f9e74be0dc760c3d3d7fe42ab8c4a146bd8463ccfe3cd4d98696",
+    "assets/style-12ybOxqy.css": "841ebc691e41c9857ba0a33cbbfab427db2849fc932bf8f778424243d5773ff3",
     "audio/music/early_bossa.mp3": "2d2ce1aac1033bcbc84cd9faeaa97bccc2ffa78e68541200880d57fd801c6051",
     "audio/music/early_lofi.mp3": "108cf9a910ac25691fc06a68739018dbfbc4707b0b7b07078531aa413a756bbc",
     "audio/music/early_lounge.mp3": "6e5641679f57466714bd084678c84a2d48461d5aba4f9b9f2730a09256f640a1",
@@ -45,7 +45,7 @@
     "audio/sting/sting_whistleblower.mp3": "6559c9835f862316c7877a192420c1304644267b1f32d26391fa87a1ee234104",
     "audio/sting/victory_fanfare.mp3": "58b9ed6458200ec7a94856c4facbd881e5d4066022cf7833835c37607633fc06",
     "favicon.svg": "3fad8a554945b6c5596420f118f6e0fdb40d4be5f289aed681b2018bf337c55a",
-    "index.html": "e5cb82c2c5bbcff06aa7eab010491885391345395da507e22d6b76163b2775e9",
+    "index.html": "1448517d3a05d269cfdf17d82d8592d09d72dabbee1bba9c69b88c9f49e8beb4",
     "isometric/library.glb": "7e41dc8511792cc1e29e8f0bf19febdfd990f3a72364c42b49a2714f192818d9",
     "isometric/manifest.json": "f1ce17d4a75fcfdb1988354a6a439bd1384b4e7ae9d1d687e87dd536b62895b0",
     "LICENSE": "4623333ee8b164acd1218fc7fc5bf95eec1300d61b17b8b6ed2115c704f62888",
@@ -53,7 +53,7 @@
     "LOB7-GAME.json": "b98fc1c95d1e54ab3432b3a1e0ccb7d4075ba06685e862416ef02feef2538b83",
     "og-casholoco.png": "3d3af6d52d5c121a377d8f0e0388357bdea7ce1d690fde763dfa0ccaeca5eb9d",
     "og-image.png": "cce9ae579c82baafae8b98001d71744f0157ae24cd5413700c7b391ba0422df1",
-    "README.md": "3e3ec3c123bf470350795ee8dfe7f70d0921eeb995a3865e01c4c70068ecf4b7",
+    "README.md": "f23b90fc87e1181674d052f23ec98c8f9ea7c252542b1a18923476924a920c30",
     "THIRD_PARTY_NOTICES.md": "3eacf90dc394444ed9aad80a4e0086f19a73d708769aa0063c2fbe3b39ddf6ea"
   },
   "basedOnReleaseId": "br_s_9d210dc2-b120-4930-862c-530849f2ba67"
