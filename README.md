@@ -8,4 +8,4 @@ No backend, account, installation or external service is required to play. / Auc
 
 See LICENSE, ASSETS-LICENSE.md and THIRD_PARTY_NOTICES.md.
 
-Built from source commit [`6f17d728aba41fe861eaf14185cad78469555cec`](https://github.com/codex-lm/casholoco-open/tree/6f17d728aba41fe861eaf14185cad78469555cec).
+Built from source commit [`a72df9407f48ab6fc1fdb8e692b61534a73a1ff3`](https://github.com/Predira/casholoco-open/tree/a72df9407f48ab6fc1fdb8e692b61534a73a1ff3).
