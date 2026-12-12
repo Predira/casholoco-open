@@ -66,6 +66,17 @@ export function SiteComparison({ view, reference, supplyReference, selected, pin
   const demand = (amount: number) => fmt.lots(amount, 2);
   const display = (amount: number | null | undefined, format: (value: number) => string) =>
     amount != null && Number.isFinite(amount) ? format(amount) : '—';
+  // Same zero and range in both columns, including a loss next to a profit.
+  const marginBar = (value: number | null | undefined) => {
+    if (value == null || a?.margin == null || b?.margin == null) return null;
+    const low = Math.min(0, a.margin, b.margin);
+    const span = Math.max(0, a.margin, b.margin) - low;
+    if (!span || !Number.isFinite(span)) return null;
+    return <span aria-hidden="true" className="map-site-bar">
+      <i style={{ left: `${100 * (Math.min(0, value) - low) / span}%`, width: `${100 * Math.abs(value) / span}%` }} />
+      <i style={{ left: `${-100 * low / span}%` }} />
+    </span>;
+  };
   return <section className="map-site-comparison" aria-label={ui.rates} aria-live="polite">
     <header><span>{ui.pinMap} · {name}</span><strong>A · {place(pinned)}</strong>
       {target && <strong>B · {place(target)}</strong>}
@@ -75,13 +86,13 @@ export function SiteComparison({ view, reference, supplyReference, selected, pin
         <caption>{ui.rates}</caption>
         <thead><tr><th scope="col">{ui.site}</th><th scope="col">A</th><th scope="col">B</th></tr></thead>
         <tbody>
-          <tr><th scope="row">{ui.margin}</th><td>{display(a && a.margin, signed)}</td><td>{display(b && b.margin, signed)}</td></tr>
+          <tr><th scope="row">{ui.margin}</th><td>{display(a?.margin, signed)}{marginBar(a?.margin)}</td><td>{display(b?.margin, signed)}{marginBar(b?.margin)}</td></tr>
           <tr><th scope="row">{ui.demand}</th><td>{display(a && a.demand, demand)}</td><td>{display(b && b.demand, demand)}</td></tr>
           <tr><th scope="row">{ui.freight}</th><td>{display(a && a.transport, lot)}</td><td>{display(b && b.transport, lot)}</td></tr>
           <tr><th scope="row">{ui.cost}</th><td>{display(costA, lot)}</td><td>{display(costB, lot)}</td></tr>
         </tbody>
       </table>}
-      {!supplyReference && <p>{a && b && a.margin != null && b.margin != null ?
+      {!supplyReference && <p className="map-site-delta">{a && b && a.margin != null && b.margin != null ?
         <><b>{ui.diff(signed(b.margin - a.margin))}.</b> {ui.simulation}</> : ui.unknown}</p>}
       {route && <div className="map-site-delivery"><strong>{ui.destination} · A → B</strong>
         <dl><dt>{ui.transport}</dt><dd>{display(route.transport, lot)}</dd>

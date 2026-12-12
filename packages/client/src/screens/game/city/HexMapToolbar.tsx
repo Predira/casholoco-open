@@ -196,17 +196,18 @@ export interface HexColorControlsProps {
    * these colours are priced for, so the scale does not repeat « Aucune case libre ne bat la position actuelle. ».
    */
   hideNoBetter?: boolean;
+  plainLabel?: string;
 }
 
 /** « Couleurs : Marge · Fret · Demande · Aucune », the five bands in a compact scale, and « aucune case ne bat … ». */
-export function HexColorControls({ view, reference, supplyReference, delivery = false, lens, delta, onLensChange, comparedLabel = null, hideNoBetter = false }: HexColorControlsProps) {
+export function HexColorControls({ view, reference, supplyReference, delivery = false, lens, delta, onLensChange, comparedLabel = null, hideNoBetter = false, plainLabel }: HexColorControlsProps) {
   const h = useT().hex;
   const text = mapWorkspaceMessages(useUiLang());
   const { title, steps, ends, anyBetter } = useLegend(view, reference, lens, delta, supplyReference, delivery);
   return <div className="hx-lenses hx-toolbar-colors" role="group" aria-label={comparedLabel ? text.colorsBy(comparedLabel) : h.colorsLabel}>
     <span>{comparedLabel ? text.colorsBy(comparedLabel) : h.colorsLabel}</span>
     {(['margin', 'transport', 'demand', 'plain'] as const).map((id) => <button key={id} type="button"
-      className="hx-lens" aria-pressed={lens === id} onClick={() => onLensChange(id)}>{h.lens[id]}</button>)}
+      className="hx-lens" aria-pressed={lens === id} onClick={() => onLensChange(id)}>{id === 'plain' && plainLabel ? plainLabel : h.lens[id]}</button>)}
     {lens !== 'plain' && ends && steps.length > 0 && <span className="hx-scale" role="img" title={title}
       aria-label={text.scaleAria(title, ends[0], ends[ends.length - 1])}>
       <span className="hx-scale-end">{ends[0]}</span>

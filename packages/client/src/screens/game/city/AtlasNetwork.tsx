@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { CITIES, CITY_IDS, SECTORS, zoneOf, type CompanyView, type PlayerView, type ProductView, type ZoneId } from '@muchomoney/core';
+import { CITY_IDS, SECTORS, cityWeights, zoneOf, type CompanyView, type PlayerView, type ProductView, type ZoneId } from '@muchomoney/core';
 import { useContent, useUiLang } from '../../../i18n';
 import { useFmt } from '../../../fmt';
 import { freightMessages } from '../../../i18n/freight';
 import { zoneRows } from '../zoneChoice';
 import { atlasText } from './atlasText';
-import { currentProductFreight, productFreightClassic } from './freight';
+import { currentProductFreight } from './freight';
 import { zoneLabel } from './MapSheets';
 
 /** A short route ledger for the tracked company, only when we control its product. */
@@ -20,9 +20,10 @@ export function AtlasNetwork({ view, company, product, mobile, onZone, onPort }:
   const language = useUiLang();
   const ui = atlasText(language);
   const text = freightMessages(language);
-  const { mapNames } = useContent();
+  const { mapNames, sectors } = useContent();
   const fmt = useFmt();
   const zone = zoneOf(product).id;
+  const clients = cityWeights(product.sectorId);
   const rows = zoneRows(product);
   const [target, setTarget] = useState<ZoneId | null>(null);
   if (!rows) return null;
@@ -33,6 +34,7 @@ export function AtlasNetwork({ view, company, product, mobile, onZone, onPort }:
     ?? rows.find(row => row.isBest && !row.isCurrent) ?? rows.find(row => !row.isCurrent);
   const label = (id: ZoneId) => zoneLabel(mapNames, id);
   const { unitCost: costA } = original ?? {}, { unitCost: costB } = alternative ?? {};
+  const gap = costA != null && costB != null ? Math.round((costB - costA) * 100) / 100 : 0;
   const body = <>
     <div className="atlas-route">
       <button type="button" className="btn small ghost" onClick={onPort}>{text.port}</button>
@@ -43,12 +45,12 @@ export function AtlasNetwork({ view, company, product, mobile, onZone, onPort }:
       <dt>{text.materialsLabel}</dt><dd>{text.lotValue(price(fee.materialsCost))}</dd>
       <dt>{text.deliveryLabel}</dt><dd>{text.lotValue(price(fee.deliveryCost))}</dd>
     </dl>}
-    <h4>{ui.markets}</h4>
+    <h4>{ui.markets} <small>{sectors[product.sectorId].name}</small></h4>
     <div className="atlas-markets">
       {CITY_IDS.map(city => <button key={city} type="button" onClick={() => onZone(city)}>
         <span>{mapNames.cities[city]}</span>
-        <span className="atlas-demand"><i style={{ width: fmtWidth(CITIES[city].share) }} /></span>
-        <b>{fmt.pct(CITIES[city].share, 0)}</b>
+        <span className="atlas-demand" aria-hidden="true"><i style={{ width: fmtWidth(clients[city]) }} /></span>
+        <b>{fmt.pct(clients[city], 1)}</b>
       </button>)}
     </div>
     {costA != null && costB != null && alternative && <div className="atlas-alternative">
@@ -57,6 +59,7 @@ export function AtlasNetwork({ view, company, product, mobile, onZone, onPort }:
       <div><label>B <select value={alternative.zoneId} aria-label={ui.site + ' B'} onChange={event => setTarget(event.target.value as ZoneId)}>
         {rows.filter(row => !row.isCurrent).map(row => <option key={row.zoneId} value={row.zoneId}>{label(row.zoneId)}</option>)}
       </select></label><strong>{price(costB)}</strong></div>
+      <p className="atlas-cost-gap">{ui.costGap(`${gap > 0 ? '+' : ''}${price(gap)}`)}</p>
       <button type="button" className="btn small ghost" onClick={() => onZone(alternative.zoneId)}>{ui.seeSite} · B</button>
     </div>}
   </>;

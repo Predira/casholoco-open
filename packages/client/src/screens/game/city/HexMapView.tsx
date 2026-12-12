@@ -33,6 +33,7 @@ import {
 import { HexSidePanel, type SidePanelHandlers } from './HexSidePanel';
 import { MapFlowDetail } from './MapFlowDetail';
 import { MapActivityPalette, mapActivities, mapActivityKey, type MapActivity, type MapScenario } from './MapActivityPalette';
+import { atlasText } from './atlasText';
 import { MapHoverReadout } from './MapHoverReadout';
 import { SitePicker, SiteComparison } from './SiteComparison';
 import { OpeningChip } from './OpeningChip';
@@ -498,7 +499,8 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
     trackedKey: supplyReference ? `supply:${supplyReference.commodityId}` : reference ? hexReferenceKey(reference) : '', onTrackedChange: chooseReference };
   const delivery = Boolean(supplyReference || referenceOrigin || colorReference?.kind === 'product');
   const mapDelta = !delivery && hexReferenceIsRelative(lensReference);
-  const colorProps: HexColorControlsProps = { view, reference: lensReference, supplyReference, delivery, lens, delta: mapDelta, onLensChange: setLens, comparedLabel };
+  const colorProps: HexColorControlsProps = { view, reference: lensReference, supplyReference, delivery, lens, delta: mapDelta, onLensChange: setLens,
+    plainLabel: isometric ? undefined : atlasText(uiLang).landscape, comparedLabel };
   const openingChip = <OpeningChip view={view} onShowLaunch={showOpening} onCommodities={() => goTo('commodities')} />;
   const flowProps: MapFlowMenuProps = {
     mode: flowMode, onModeChange: (mode) => { setFlowMode(mode); if (mode === 'off') setCompare(false); },

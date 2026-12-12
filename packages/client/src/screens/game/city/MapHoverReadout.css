@@ -8,3 +8,17 @@
 .hx-hover-numbers dd { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hx-hover-readout .hx-hover-basis { margin: 7px 0 0; color: var(--muted); font-size: 11px; }
 .hx-hover-readout-empty > p { margin: 0; color: var(--muted); }
+
+/* Align the preview with the bottom of the visible map, even with a long site form open. */
+@media (min-width: 960px) {
+  .hx-map-view .map-workspace-sheet { max-height: var(--map-frame-h, var(--map-stage-height)); }
+  .hx-hover-readout[data-hex-hover] { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 -3px 8px #192e2a1c; }
+}
+.hx-hover-readout[data-hex-hover] { background: #e7f2eb; border-color: #326762; padding: 0; margin-top: 6px; }
+.hx-hover-place { padding: 5px 10px; background: #185251; margin: 0; color: #fffaf0; }
+.hx-hover-place > span { text-transform: uppercase; letter-spacing: .06em; color: inherit; }
+.hx-hover-place > strong { font-size: 13px; }
+.hx-hover-numbers { padding: 8px 10px 0; }
+.hx-hover-numbers :is(dt,dd):last-of-type { font-weight: bold; color: #163f3d; }
+.hx-hover-numbers:last-child { padding-bottom: 8px; }
+.hx-hover-readout .hx-hover-basis { margin: 5px 10px 7px; color: #395653; }

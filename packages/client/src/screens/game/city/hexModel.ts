@@ -253,7 +253,7 @@ const CORNER_CELLS = (() => {
   }
   return map;
 })();
-function jitteredCorner(p: Km): Km {
+function parcelCorner(p: Km, regular = false): Km {
   const key = cornerKey(p);
   const around = CORNER_CELLS.get(key) ?? [];
   if (around.length > 0 && around.length < 3) {
@@ -262,9 +262,53 @@ function jitteredCorner(p: Km): Km {
     const length = Math.hypot(p.x - cx, p.y - cy) || 1;
     return { x: p.x + ((p.x - cx) / length) * PARCEL_REACH * HEX_R, y: p.y + ((p.y - cy) / length) * PARCEL_REACH * HEX_R };
   }
+  if (regular) return p;
   const angle = unitHash(`a${key}`) * 2 * Math.PI;
   const r = Math.sqrt(unitHash(`r${key}`)) * PARCEL_JITTER * HEX_R;
   return { x: p.x + r * Math.cos(angle), y: p.y + r * Math.sin(angle) };
+}
+
+interface MapLabel { x: number; y: number; width: number; height: number }
+
+/** Anchor centres in, top-centred labels out. Try opposite sides of the route before placing a label laterally. */
+export function placeHexLabels<T extends MapLabel>(pins: T[], proj: MapScale, ratio: number): T[] {
+  const pad = 4 * ratio, radius = HEX_R * proj.scale, gap = radius + pad;
+  const choices = pins.map((pin, index) => {
+    const { x, y, width, height } = pin;
+    const other = pins[1 - index];
+    const above = Boolean(other && (y < other.y || (y === other.y && index === 1)));
+    const centre = Math.max(width / 2 + 23 * ratio, Math.min(proj.width - width / 2 - pad, x));
+    const top = { x: centre, y: y - gap - height };
+    const bottom = { x: centre, y: y + gap };
+    const sides = [1, -1].map(sign => ({ x: x + sign * (gap + width / 2), y: y - height / 2 }));
+    // When two coastal pins leave no space on the shore side, stack their labels inland.
+    const extra = other ? [1, -1].flatMap(sign => {
+      const row = sign > 0 ? Math.max(y, other.y) + gap : Math.min(y, other.y) - gap - height;
+      return [{ x: centre, y: row }, { x: centre, y: row + sign * (other.height + pad) }];
+    }) : [];
+    const options = [above ? top : bottom, ...sides, above ? bottom : top, ...extra].map(pos => ({ ...pin, ...pos }));
+    const visible = options.filter(box => box.y >= 16 * ratio && box.y + height <= proj.height - pad
+      && box.x >= width / 2 + 22 * ratio && box.x + width / 2 <= proj.width - pad);
+    const clear = visible.filter(box => !other || Math.abs(box.x - other.x) > width / 2 + radius * .85
+      || box.y > other.y + radius * .85 || box.y + height < other.y - radius * .85);
+    return clear.length ? clear : visible;
+  });
+  const result = choices.map((options, i) => options[0] ?? pins[i]);
+  if (pins.length === 2) {
+    for (const a of choices[0]) for (const b of choices[1]) {
+      if (Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + pad
+        || a.y + a.height + pad <= b.y || b.y + b.height + pad <= a.y) return [a, b];
+    }
+  }
+  return result;
+}
+
+/** Straight, shared edges for the 2D board. The coastline still trims the extended outer corners. */
+export function hexAtlasParcel(hex: HexDef, proj: MapScale): string {
+  return Array.from({ length: 6 }, (_, i) => {
+    const p = parcelCorner(cornerKm(hex, i), true);
+    return `${proj.px(p.x).toFixed(2)},${proj.py(p.y).toFixed(2)}`;
+  }).join(' ');
 }
 
 /** Parcel outline in km, PARCEL_STEPS points per edge, starting at the top corner. */
@@ -279,7 +323,7 @@ export function hexParcelKm(hex: HexDef): Km[] {
   for (let i = 0; i < 6; i++) {
     const a = corners[i], b = corners[(i + 1) % 6];
     const ka = cornerKey(a), kb = cornerKey(b);
-    const start = jitteredCorner(a), end = jitteredCorner(b);
+    const start = parcelCorner(a), end = parcelCorner(b);
     // The bulge is computed in a canonical edge order so both neighbours bend the border the same way.
     const [p, q] = ka < kb ? [start, end] : [end, start];
     const length = Math.hypot(q.x - p.x, q.y - p.y) || 1;

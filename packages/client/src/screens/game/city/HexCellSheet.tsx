@@ -188,12 +188,15 @@ export function HexCellSheet({ view, hexId, reference, onMove, onLaunch, onOpenC
         {factory ? <>
           {factory.mine && factory.product && own && <section className="hx-factory-summary" aria-label={geography.factorySummary} data-hx-factory-summary={factory.product.id}>
             <h4>{geography.factorySummary}</h4>
-            <dl className="hx-sheet-numbers">
+            <dl className="hx-sheet-numbers" data-margin={own.estimate ? own.estimate.margin < 0 ? 'loss' : 'profit' : undefined}>
               {own.estimate && <><dt>{geography.factoryDemand}</dt><dd>{fmt.lots(own.estimate.demand, 3)}</dd></>}
               {freightFacts && <><dt>{geography.factoryFreight}</dt><dd>{fmt.lotPrice(freightFacts.here.total)}</dd></>}
               {own.estimate && <><dt>{geography.factoryMargin}</dt><dd>{fmt.signedMoney(own.estimate.margin)}</dd></>}
               <dt>{h.productionLabel}</dt><dd>{h.productionValue(fmt.int(planned), fmt.lots(factory.product.capacity))}</dd>
             </dl>
+            {readOnly && factory.product.capacity > 0 && <span className="hx-capacity" aria-hidden="true">
+              <i style={{ width: `${100 * planned / factory.product.capacity}%` }} />
+            </span>}
             {!readOnly && <><p className="hx-sheet-note">{geography.factoryBasis}</p>
             <p className="hx-sheet-note">{geography.factoryFreightBasis}</p></>}
           </section>}

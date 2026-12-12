@@ -1,10 +1,11 @@
 import { createElement, Fragment, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BUILDABLE, CITIES, DEPOSITS, HEXES, HEX_R, applyAction, basin, createGame, getContent, getPlayerView, heatCredit, hexById, hexPlaceLabel, hexPlaceName, neighbors, resolveTurn, ring, SECTOR_IDS, type Lang, type PlayerView, type SectorId } from '@muchomoney/core';
+import { BUILDABLE, CITIES, CITY_IDS, cityWeights, DEPOSITS, HEXES, HEX_R, applyAction, basin, createGame, getContent, getPlayerView, heatCredit, hexById, hexPlaceLabel, hexPlaceName, neighbors, resolveTurn, ring, SECTOR_IDS, type Lang, type PlayerView, type SectorId } from '@muchomoney/core';
 import { fmtFor } from '../src/fmt';
 import { GameProvider } from '../src/hooks/useGame';
 import { messages } from '../src/i18n';
+import { AtlasNetwork } from '../src/screens/game/city/AtlasNetwork';
 import { CityTab } from '../src/screens/game/city/CityTab';
 import { HEX_MIN_DRAW_WIDTH, HexBoard } from '../src/screens/game/city/HexBoard';
 import { hexLegendSteps } from '../src/screens/game/city/hexLegend';
@@ -14,7 +15,7 @@ import { MAP_ACTIVITY_MIME, MapActivityPalette } from '../src/screens/game/city/
 import { MapScenarioSheet } from '../src/screens/game/city/MapScenarioSheet';
 import { productFreight } from '../src/screens/game/city/freight';
 import { MAP_VIEW } from '../src/screens/game/city/BaseMap';
-import { HEX_NEUTRAL, HEX_PALETTES, hexArrowTarget, hexEstimate, hexLensColor, hexMarginQuintiles, hexMarginValue, hexPolygon, hexRanks, type HexReference } from '../src/screens/game/city/hexModel';
+import { HEX_NEUTRAL, HEX_PALETTES, hexArrowTarget, hexAtlasParcel, placeHexLabels, hexEstimate, hexLensColor, hexMarginQuintiles, hexMarginValue, hexPolygon, hexRanks, type HexReference } from '../src/screens/game/city/hexModel';
 import { mapScale } from '../src/screens/game/city/mapModel';
 import { zoneLabel } from '../src/screens/game/city/MapSheets';
 import { getState, setState, type AppState } from '../src/store';
@@ -649,11 +650,36 @@ describe.each(['fr', 'en'] as const)('desktop real hex board and cell sheets (%s
     const ordinary = view.hexes!.free.find((id) => !hexById(id)!.city && !view.terrains!.some((t) => t.hex === id))!;
     expect(render(view, lang, createElement(HexCellSheet, { view, hexId: ordinary }))).toContain(`<p class="hx-sheet-status">${escaped(h.freeCell)}</p>`);
   });
+  it('puts the illustrated coast, towns and deposits only on the interactive atlas', () => {
+    const { view } = fixture(lang);
+    const html = render(view, lang, createElement(HexBoard, { view, selectedId: null, onSelect: () => {}, onInspect: () => {} }));
+    expect(html).toContain('data-hex-atlas="true"');
+    const inland = HEXES.filter(hex => hex.deposit).length;
+    expect(count(html, 'class="hx-resource-mark"')).toBe(inland);
+    expect(count(html, 'class="hx-offshore"')).toBe(Object.keys(DEPOSITS).length - inland);
+    expect(count(html, 'class="hx-city-mark"')).toBe(CITY_IDS.length);
+    expect(count(html, 'class="hx-factory-mark"')).toBeGreaterThan(0);
+    expect(count(html, 'data-hex-id=')).toBe(HEXES.length);
+    expect(board(view, lang)).not.toContain('data-hex-atlas');
+  });
+
+  it('shows the tracked sector’s share of customers in each classic city', () => {
+    const { view } = fixture(lang, false);
+    const company = view.companies.find(c => c.private)!;
+    const product = company.products[0];
+    const html = render(view, lang, createElement(AtlasNetwork, { view, company, product, mobile: false, onZone: () => {}, onPort: () => {} }));
+    const clients = cityWeights(product.sectorId);
+    expect(html).toContain(escaped(getContent(lang).sectors[product.sectorId].name));
+    for (const id of CITY_IDS) expect(html).toContain(`<b>${escaped(fmtFor(lang).pct(clients[id], 1))}</b>`);
+    expect(html).toContain('atlas-cost-gap');
+  });
+
   it('uses the hex board in the map tab and retains the classic map when mapMode is absent', () => {
     const { view } = fixture(lang);
     const own = view.companies.find((c) => c.private)!;
     const html = render(view, lang, createElement(CityTab, { company: own, onSelect: () => {}, goTo: () => {} }));
     expect(count(html, 'data-hex-id=')).toBe(159);
+    expect(html).toContain(lang === 'fr' ? '>Paysage</button>' : '>Landscape</button>');
     // On a desktop the tools stand in the left column (the toolbar row is for windows under 1200 px), the board in
     // its zoom frame; no notebook under it, and the marks wait in the closed « Légende » fold at the column's end.
     expect(html).toContain('<aside class="map-workspace-side"');
@@ -897,4 +923,36 @@ it('projects the engine pointy hex radius into BaseMap coordinates and keeps iso
   expect(points).toHaveLength(6);
   expect(points[0]).toBe(`${projection.px(hex.x).toFixed(2)},${projection.py(hex.y - HEX_R).toFixed(2)}`);
   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) expect(hexArrowTarget('A15', key)).toBeNull();
+});
+
+it('keeps six corners with exactly one shared edge per pair of neighbouring atlas cells', () => {
+  const projection = mapScale(760, MAP_VIEW);
+  const corners = (cell: typeof HEXES[number]) => hexAtlasParcel(cell, projection).split(' ');
+  for (const cell of HEXES) {
+    const points = corners(cell);
+    expect(new Set(points).size).toBe(6);
+    for (const other of neighbors(cell.id)) {
+      const common = corners(other).filter(point => points.includes(point));
+      expect(common).toHaveLength(2);
+      expect([1, 5]).toContain(Math.abs(points.indexOf(common[0]) - points.indexOf(common[1])));
+    }
+  }
+});
+
+it('keeps neighbouring A/B pins visible across the coast and the interior at mobile and desktop widths', () => {
+  for (const width of [286, 354, 430, 469, 760]) {
+    const proj = mapScale(width, MAP_VIEW);
+    const collisions: string[] = [];
+    for (const cell of HEXES) for (const other of neighbors(cell.id)) {
+      const pins = [cell, other].map(hex => ({
+        x: proj.px(hex.x), y: proj.py(hex.y), width: width < 430 ? 122 : 145, height: width < 430 ? 21 : 36,
+      }));
+      const [a, b] = placeHexLabels(pins, proj, 1);
+      const coversPin = [a, b].some(label => pins.some(pin => Math.abs(pin.x - label.x) < label.width / 2
+        && pin.y >= label.y && pin.y <= label.y + label.height));
+      const overlap = Math.abs(a.x - b.x) < (a.width + b.width) / 2 && a.y < b.y + b.height && b.y < a.y + a.height;
+      if (coversPin || overlap) collisions.push(`${cell.id}-${other.id}`);
+    }
+    expect(collisions).toEqual([]);
+  }
 });

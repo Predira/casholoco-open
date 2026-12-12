@@ -9,6 +9,7 @@ import type { LandmarkId, MapPoint } from '@muchomoney/core';
 import { COASTLINE, ISLAND, LAKE, LANDMARKS, MOUNTAIN_RANGE, RIVERS, ROADS, roadPoints } from '@muchomoney/core';
 import { DARK, INK, LIT, PAPER, PAPER2 } from '../factories/parts';
 import { smoothPath, type MapScale } from './mapModel';
+import { HexCoast } from './HexCoast';
 
 // ---------------------------------------------------------------------------
 // Constantes de dessin (palette journal, cf. factories/parts.tsx)
@@ -321,6 +322,7 @@ export interface BaseMapProps {
   proj: MapScale;
   small: boolean;
   parcels?: boolean;
+  hexAtlas?: boolean;
   animate?: boolean;
   names: Record<LandmarkId, string>;
   scaleBar: string;
@@ -330,12 +332,14 @@ export interface BaseMapProps {
   children?: ReactNode;
 }
 
-export function BaseMap({ proj, small, parcels = false, animate = false, names, scaleBar, mapAria, children }: BaseMapProps): JSX.Element {
+export function BaseMap({ proj, small, parcels = false, hexAtlas = false, animate = false, names, scaleBar, mapAria, children }: BaseMapProps): JSX.Element {
   // Préfixe unique des ids de motifs/clips : deux cartes peuvent cohabiter sur la même page.
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
     <svg className="map-svg" width={proj.width} height={proj.height} viewBox={`0 0 ${proj.width} ${proj.height}`} role="group" aria-label={mapAria}>
-      <Scenery proj={proj} small={small} parcels={parcels} animate={animate} names={names} uid={uid} scaleBar={scaleBar} />
+      {hexAtlas
+        ? <HexCoast proj={proj} uid={uid} scaleBar={scaleBar} animate={animate} />
+        : <Scenery proj={proj} small={small} parcels={parcels} animate={animate} names={names} uid={uid} scaleBar={scaleBar} />}
       {children}
     </svg>
   );

@@ -48,8 +48,39 @@
 }
 .city-tab .hx-action-buttons .btn[aria-expanded=true] { color: white; background: var(--atlas-green); }
 .hx-map-view .hx-action-place { font-size: 13px; font-weight: bold; color: var(--atlas-green); }
-.hx-map-view .hx-origin-heading { font: bold 11px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--atlas-green); }
-.hx-map-view .hx-cell-sheet, .map-atlas .map-sheet-card { background: var(--atlas-paper); border-top: 3px solid var(--atlas-green); }
+.hx-map-view .hx-origin-heading {
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--atlas-green);
+  color: var(--atlas-paper);
+  font: bold 11px var(--sans);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.hx-map-view .hx-cell-sheet, .map-atlas .map-sheet-card {
+  background: var(--atlas-paper);
+  border: 1px solid var(--atlas-rule);
+  color: var(--atlas-ink);
+}
+.map-atlas .map-sheet-card { border-top: 3px solid var(--atlas-green); }
+.hx-map-view .hx-cell-sheet { padding: 12px 14px; }
+.hx-map-view .hx-cell-sheet h3, .map-atlas .map-sheet-title { color: var(--atlas-green); }
+.hx-map-view .hx-sheet-terrain-line { background: #f7edd1; border-color: #b38731; padding: 5px 8px; }
+.hx-map-view .hx-factory-summary { border-top: 3px double var(--atlas-rule); margin-top: 9px; }
+.hx-map-view .hx-factory-summary h4 { margin: 7px 0 4px; font-size: 15px; }
+.hx-map-view .hx-factory-summary dl { gap: 0; margin: 0; grid-template-columns: minmax(0, 1fr) auto; font: 13px/1.35 var(--sans); }
+.hx-map-view .hx-factory-summary :is(dt, dd) { padding: 5px; }
+.hx-map-view .hx-factory-summary dd { min-width: 90px; }
+.hx-map-view .hx-factory-summary [data-margin] :is(dt, dd):nth-last-of-type(2) {
+  font-weight: bold;
+  color: var(--atlas-green);
+  background: #dfede2;
+}
+.hx-map-view .hx-factory-summary [data-margin=loss] :is(dt, dd):nth-last-of-type(2) { color: #842c1b; background: #f7e0d4; }
+.hx-capacity { display: block; height: 4px; width: 80px; margin: -2px 5px 5px auto; background: #e8dfc9; }
+.hx-capacity i { display: block; height: 100%; background: var(--atlas-green); }
+.hx-map-view .hx-sheet-actions { margin-top: 8px; }
+.hx-map-view .hx-sheet-description { margin-top: 10px; padding-top: 8px; }
 .hx-map-view .hx-activity-group-label { color: var(--atlas-green); font-weight: 650; }
 .hx-map-view .hx-map-form { overflow-wrap: anywhere; }
 .hx-activity-expand { display: none; }
@@ -147,14 +178,25 @@
 }
 .map-site-ranks .btn[aria-pressed=true] { background: var(--atlas-ink); color: var(--atlas-paper); }
 .map-site-comparison { padding: 10px; background: var(--atlas-paper); border: 1px solid var(--atlas-green); margin-bottom: 8px; font: 13px/1.35 var(--sans); }
-.map-site-comparison header { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.map-site-comparison header { display: grid; gap: 4px; overflow-wrap: anywhere; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); }
+.map-site-comparison header span, .map-site-comparison header strong:only-of-type { grid-column: 1 / -1; }
 .map-site-comparison header span { font-weight: 600; color: var(--atlas-green); }
-.map-site-comparison header strong { color: #82355b; }
-.map-site-comparison header strong:nth-child(3) { color: #a63d11; }
+.map-site-comparison header strong { color: #82355b; background: #f3e5e9; padding: 4px 6px; border-left: 3px solid; }
+.map-site-comparison header strong:nth-child(3) { color: #95380f; background: #fae7d2; }
 .map-site-comparison p { margin: 6px 0 0; font-size: 12px; }
-.map-site-comparison table { width: 100%; margin-top: 6px; border-collapse: collapse; }
+.map-site-comparison table { width: 100%; margin-top: 6px; border-collapse: collapse; table-layout: fixed; overflow-wrap: anywhere; }
+.map-site-comparison thead th:first-child { width: 38%; }
+.map-site-comparison thead th { background: #ede8d8; font-weight: 700; }
+.map-site-comparison thead th:nth-child(2), .map-site-comparison tbody tr:first-child td:nth-child(2) { color: #82355b; }
+.map-site-comparison thead th:nth-child(3), .map-site-comparison tbody tr:first-child td:nth-child(3) { color: #95380f; }
+.map-site-bar { display: block; position: relative; margin-top: 4px; height: 5px; background: #e8dfc9; }
+.map-site-bar i { position: absolute; top: 0; height: 100%; background: currentColor; }
+.map-site-bar i + i { width: 1px; background: var(--atlas-ink); height: 9px; top: -2px; }
+.map-site-comparison .map-site-delta { padding: 6px 8px; background: #f2efde; }
+.map-site-delta b { display: block; font-size: 13px; }
+.map-site-comparison .map-site-delivery { background: #e5eee7; padding: 7px 9px; border: 0; }
 .map-site-comparison caption { text-align: left; padding-block: 4px; color: var(--atlas-green); font-weight: 700; }
-.map-site-comparison :is(th,td) { text-align: right; padding: 4px 2px; font: 12px var(--sans); border-bottom: 1px solid var(--atlas-rule); }
+.map-site-comparison :is(th,td) { text-align: right; padding: 4px; font: 12px var(--sans); border-bottom: 1px solid var(--atlas-rule); }
 .map-site-comparison th:first-child { text-align: left; }
 .map-site-comparison tbody tr:first-child td { font-weight: 700; }
 .map-site-delivery { margin-top: 8px; padding-top: 6px; border-top: 3px double var(--atlas-rule); }
@@ -193,10 +235,15 @@
 .atlas-route .btn:not(.ghost) { background: var(--atlas-green); color: var(--atlas-paper); }
 .atlas-network dl { display: grid; grid-template-columns: 1fr auto; margin: 8px 0; gap: 5px; }
 .atlas-network dd { text-align: right; margin: 0; font-weight: bold; }
+.atlas-network :is(dd, b, strong) { font-variant-numeric: tabular-nums; }
+.atlas-network h4 small { display: block; margin-top: 3px; color: var(--atlas-green); font: 600 12px var(--sans); }
+.atlas-network .atlas-alternative > div { padding-left: 6px; border-left: 3px solid #82355b; }
+.atlas-network .atlas-alternative > div + div { border-color: #a63d11; }
+.atlas-alternative .atlas-cost-gap { padding: 5px 8px; margin: 6px 0; background: #f2efde; font-weight: bold; }
 .atlas-markets button {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, 1fr) 25% 44px;
+  grid-template-columns: minmax(0, 1fr) 25% 56px;
   width: 100%;
   gap: 6px;
   padding: 6px 0;

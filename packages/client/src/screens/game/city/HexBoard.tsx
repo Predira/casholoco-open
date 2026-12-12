@@ -6,6 +6,8 @@ import { hexReadabilityMessages } from '../../../i18n/hexReadability';
 import { freightMessages } from '../../../i18n/freight';
 import { useFmt } from '../../../fmt';
 import { cx } from '../../../util';
+import { HexLandscape } from './HexLandscape';
+import { HexPlant, HexResource, HexTown } from './HexTokens';
 import { BaseMap, MAP_VIEW } from './BaseMap';
 import { mapScale, smoothPath } from './mapModel';
 import { COMMODITY_GLYPH } from './MapSheets';
@@ -14,7 +16,7 @@ import { MapFlowLayer, type LabelBox } from './MapFlowLayer';
 import type { FlowMode, FlowModel } from './mapFlows';
 import {
   HEX_NEUTRAL, HEX_PALETTES, defaultHexReference, hexArrowTarget, hexFactory,
-  hexAnyBetter, hexIsBuildable, hexLensColor, hexLensRange, hexLensValue, hexMarginQuintiles, hexParcel, hexRanks,
+  hexAnyBetter, hexIsBuildable, hexLensColor, hexLensRange, hexLensValue, hexMarginQuintiles, hexAtlasParcel, hexParcel, hexRanks, placeHexLabels,
   hexReferenceHexId, hexReferenceIsRelative, hexReferenceKey, hexReferenceOptions, hexSupplyFreight, type HexLens, type HexReference, type HexSupplyReference,
 } from './hexModel';
 import { isOwn, liveHexBids } from './privacy';
@@ -85,7 +87,9 @@ export function HexLegendMarks({ ranks, view, inspection = false }: { ranks: boo
     {inspection ? <span><i className="hx-hover-mark" aria-hidden="true" />{markers.hoverMark}</span>
       : <span><i className="hx-selected-mark" aria-hidden="true" />{markers.selected}</span>}
     <span><i className="hx-own-mark" style={{ color: ownColor }} aria-hidden="true" />{markers.mine}</span>
-    <span><svg className="hx-city-legend" viewBox="-1 -1 20 17" aria-hidden="true"><path d={CITY} fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>{markers.cityMark}</span>
+    <span>{inspection && view?.config.mapMode === 'hex'
+      ? <svg className="hx-city-legend" viewBox="-16 -16 32 32" aria-hidden="true"><HexTown city="north_east" /></svg>
+      : <svg className="hx-city-legend" viewBox="-1 -1 20 17" aria-hidden="true"><path d={CITY} fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>}{markers.cityMark}</span>
     <span>☆ {h.legendTerrain}</span><span><svg className="hx-pending-mark" viewBox="-2 -1 20 18" aria-hidden="true"><rect x="-1" y="0" width="18" height="16" rx="2" fill="#fff4d8" stroke={BID_COLOR} strokeWidth="1.5" /><path d={ENVELOPE} fill="none" stroke={BID_COLOR} strokeWidth="1.5" /></svg>{h.legendPending}</span>
     <span>⚒ {h.legendAwarded}</span>{ranks && <span><i className="hx-rank-mark" aria-hidden="true">1</i>{h.legendRanks}</span>}<span>{h.legendDeposits}</span>
     {territories.length > 0 && <div className="hx-territory-legend" aria-label={markers.territories}>
@@ -192,9 +196,10 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
   // Direct labels retain a readable screen size when the fitted drawing is scaled down.
   const displayRatio = drawWidth / Math.max(width, 1);
   const atlas = Boolean(onInspect) && view.config.mapMode === 'hex';
+  const parcel = atlas ? hexAtlasParcel : hexParcel;
   const pinScale = atlas ? Math.min(1.95, displayRatio) : 1;
   const markFont = 12 * displayRatio;
-  const markLabels = onSelectReference || onInspect ? [
+  const pins = onSelectReference || onInspect ? [
     ...(referenceHex ? [{ hex: referenceHex, origin: true, name: supplyReference ? content.commodities[supplyReference.commodityId].name
       : referenceProduct?.name ?? (referenceSector ? content.sectors[referenceSector].name : '') }] : []),
     ...(selectedHex && selectedHex.id !== referenceHex?.id ? [{ hex: selectedHex, origin: false, name: selectedHex.city ? content.mapNames.cities[selectedHex.city]
@@ -202,22 +207,12 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
   ].map(mark => {
     const point = anchorPoint(mark.hex), title = `${comparing ? mark.origin ? 'A · ' : 'B · ' : ''}${mark.origin ? markers.origin : markers.targetMark} · ${mark.hex.id}`;
     const fullName = mark.origin && ghost ? `${markers.simulated} · ${mark.name}` : mark.name;
-    const name = fullName.length > 19 ? `${fullName.slice(0, 18)}…` : fullName;
+    const name = atlas && width < 430 ? '' : fullName.length > 19 ? `${fullName.slice(0, 18)}…` : fullName;
     const labelWidth = Math.max(title.length, name.length) * markFont * .58 + 12 * displayRatio;
     const labelHeight = (name ? 36 : 21) * displayRatio;
-    const x = Math.max(labelWidth / 2 + 3, Math.min(proj.width - labelWidth / 2 - 3, proj.px(point.x)));
-    const yBelow = proj.py(point.y) + HEX_R * proj.scale + 4 * displayRatio;
-    const yAbove = proj.py(point.y) - HEX_R * proj.scale - labelHeight - 4 * displayRatio;
-    const y = !mark.origin && yAbove > 4 || yBelow + labelHeight > proj.height - 4 ? Math.max(4, yAbove) : yBelow;
-    return { ...mark, title, shortName: name, x, y, width: labelWidth, height: labelHeight };
+    return { ...mark, title, shortName: name, x: proj.px(point.x), y: proj.py(point.y), width: labelWidth, height: labelHeight };
   }) : [];
-  if (markLabels.length === 2) {
-    const [a, b] = markLabels;
-    if (Math.abs(a.x - b.x) < (a.width + b.width) / 2 + 4 && a.y < b.y + b.height && b.y < a.y + a.height) {
-      const below = a.y + a.height + 4 * displayRatio;
-      b.y = below + b.height < proj.height ? below : Math.max(4, a.y - b.height - 4 * displayRatio);
-    }
-  }
+  const markLabels = placeHexLabels(pins, proj, displayRatio);
   const scenarioRoute = (comparing || onSelectReference) && delivery && referenceHex && selectedHex && referenceHex.id !== selectedHex.id ? (() => {
     const a = anchorPoint(referenceHex), b = anchorPoint(selectedHex);
     const ax = proj.px(a.x), ay = proj.py(a.y), bx = proj.px(b.x), by = proj.py(b.y);
@@ -271,13 +266,14 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
           </label>}
         </div>
       )}
-      <div className="hx-map" ref={mapRef} onMouseLeave={onInspect ? () => onInspect(null) : undefined}
+      <div className="hx-map" data-hex-atlas={atlas || undefined} ref={mapRef}
+        onMouseLeave={onInspect ? () => onInspect(null) : undefined}
         onBlur={onInspect ? event => { if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget as Node)) onInspect(null); } : undefined}
         onClick={(event) => {
         // A fresh gesture on the scenery must not reuse a previous parcel's click.
         if (event.detail < 2 && event.target instanceof Element && !event.target.closest('.hx-cell')) beforeClick.current = null;
       }} onDoubleClick={onInspect ? undefined : () => chooseClickedOrigin()}>
-        <BaseMap proj={proj} small={false} parcels names={content.mapNames.landmarks} scaleBar={t.city.map.scaleBar}
+        <BaseMap proj={proj} small={false} parcels hexAtlas={atlas} names={content.mapNames.landmarks} scaleBar={t.city.map.scaleBar}
           mapAria={view.config.mapMode === 'square' ? (uiLang === 'en' ? `Island board with ${grid.length} square parcels` : `Plateau de l’île : ${grid.length} parcelles carrées`) : h.boardAria}>
           <defs>
             <clipPath id={landClip}>
@@ -285,7 +281,12 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
               <path d={shore.island} />
             </clipPath>
           </defs>
-          <g className="hx-grid" clipPath={`url(#${landClip})`}>
+          <g className="hx-grid" clipPath={`url(#${landClip})`}
+            onMouseLeave={onInspect ? event => {
+              // Water is inside the SVG but outside the clipped grid.
+              if (event.relatedTarget === event.currentTarget.ownerSVGElement) onInspect(null);
+            } : undefined}>
+            {atlas && <g aria-hidden="true" pointerEvents="none"><HexLandscape uid={uid} proj={proj} rich={currentLens === 'plain'} /></g>}
             {grid.map((hex) => {
               const factory = hexFactory(view, hex.id);
               const buildable = hexIsBuildable(hex.id);
@@ -327,11 +328,12 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
               // Occupied land keeps the company's Stock-market identity in every lens. Free destinations use the scale.
               const fill = owner?.color ?? hexLensColor(value, currentLens, range);
               const washed = !owner && fill !== HEX_NEUTRAL;
-              const outline = hex.terrain === 'island' ? islandCell(hex) : hexParcel(hex, proj);
+              const outline = hex.terrain === 'island' ? islandCell(hex) : parcel(hex, proj);
               const color = '#1b1a17';
-              const rankRadius = cityName ? atlas ? 8 * pinScale : Math.min(8, radius * .2) : 10 * pinScale;
-              const rankX = cityName ? x + radius * (atlas ? .78 : .6) : x;
-              const rankY = cityName ? y + radius * .12 : y - radius * .16;
+              const token = Math.min(radius * 1.28, 42 * displayRatio);
+              const rankRadius = atlas ? Math.min((cityName ? .4 : .52) * radius, 10 * displayRatio) : cityName ? Math.min(8, radius * .2) : 10;
+              const rankX = cityName ? x + radius * (atlas ? .65 : .6) : x;
+              const rankY = cityName ? y + radius * (atlas ? .46 : .12) : y - radius * .16;
               return (
                 <g key={hex.id} data-map-selection={selected || undefined} data-map-reference={current || undefined} data-map-drop-cell={canDrop ? hex.id : undefined} ref={(node) => { if (node) cells.current.set(hex.id, node); else cells.current.delete(hex.id); }}
                   role="button" tabIndex={canSelect ? 0 : -1} aria-disabled={!canSelect || undefined} aria-pressed={selected}
@@ -357,16 +359,30 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
                     onSelect(hex.id);
                   }} onDoubleClick={onInspect ? undefined : () => chooseClickedOrigin(hex.id)} onKeyDown={(event) => { beforeClick.current = null; keyboard(event, hex.id); }}>
                   <title>{aria}</title>
-                  <polygon data-hex-id={hex.id} data-buildable={buildable} data-owner-company={owner?.id} className="hx-parcel" points={outline} fill={fill} fillOpacity={owner ? .48 : washed ? .55 : 0}
+                  <polygon data-hex-id={hex.id} data-buildable={buildable} data-owner-company={owner?.id} className="hx-parcel" points={outline} fill={fill} fillOpacity={owner ? .48 : washed ? atlas ? .45 : .55 : 0}
                     style={washed ? { mixBlendMode: 'multiply' } : undefined} strokeLinejoin="round"
-                    stroke={owner ? ownColor : '#5b544a'} strokeOpacity={owner ? 1 : 0.4}
-                    strokeWidth={owner ? 2.6 : 0.7} />
+                    stroke={owner ? ownColor : atlas ? '#374f44' : '#5b544a'} strokeOpacity={owner ? 1 : atlas ? .67 : .4}
+                    strokeWidth={owner ? 2.6 : atlas ? .5 : .7} vectorEffect={atlas && !owner ? 'non-scaling-stroke' : undefined} />
                   <g aria-hidden="true" pointerEvents="none">
-                    {deposit && <g transform={`translate(${x - 7 * pinScale} ${y - 7 * pinScale}) scale(${.875 * pinScale})`} fill="none" stroke={COMMODITY_ACCENT[deposit.commodityId]} strokeWidth="1.6">{COMMODITY_GLYPH[deposit.commodityId]}</g>}
-                    {cityName && <g className="hx-city-mark" transform={`translate(${x - 8 * pinScale} ${atlas && !factory ? y - 6 * pinScale : y + radius * .04}) scale(${.85 * pinScale})`}><rect x="-2" y="-2" width="22" height="18" rx="2" fill="#faf6ec" fillOpacity=".9" /><path d={CITY} fill="none" stroke={color} strokeWidth="1.4" /></g>}
-                    {factory && <text className="hx-factory-mark" x={x} y={cityName ? y - 3 : y + 4 * pinScale} fontSize={16 * pinScale} textAnchor="middle" fill={color}>{factory.product ? SECTORS[factory.product.sectorId].emoji : '⚑'}</text>}
+                    {atlas ? <>
+                      {deposit && <g className="hx-resource-mark" transform={`translate(${x} ${y}) scale(${token / 36})`}>
+                        <circle r="17" fill="#fffae7" stroke={COMMODITY_ACCENT[deposit.commodityId]} strokeWidth="2" />
+                        <HexResource commodity={deposit.commodityId} />
+                      </g>}
+                      {hex.city && <g className="hx-city-mark" transform={`translate(${x - (factory ? radius * .38 : 0)} ${y}) scale(${token / (factory ? 49 : 31)})`}>
+                        <HexTown city={hex.city} />
+                      </g>}
+                      {factory && <g className="hx-factory-mark" transform={`translate(${x + (hex.city ? radius * .38 : 0)} ${y}) scale(${token / (hex.city ? 51 : 34)})`}>
+                        <rect x="-17" y="-17" width="34" height="34" rx="8" fill="#fff9e2" stroke={ownColor} strokeWidth="3" />
+                        <HexPlant sector={factory.product?.sectorId} />
+                      </g>}
+                    </> : <>
+                      {deposit && <g transform={`translate(${x - 7 * pinScale} ${y - 7 * pinScale}) scale(${.875 * pinScale})`} fill="none" stroke={COMMODITY_ACCENT[deposit.commodityId]} strokeWidth="1.6">{COMMODITY_GLYPH[deposit.commodityId]}</g>}
+                      {cityName && <g className="hx-city-mark" transform={`translate(${x - 8 * pinScale} ${y + radius * .04}) scale(${.85 * pinScale})`}><rect x="-2" y="-2" width="22" height="18" rx="2" fill="#faf6ec" fillOpacity=".9" /><path d={CITY} fill="none" stroke={color} strokeWidth="1.4" /></g>}
+                      {factory && <text className="hx-factory-mark" x={x} y={cityName ? y - 3 : y + 4 * pinScale} fontSize={16 * pinScale} textAnchor="middle" fill={color}>{factory.product ? SECTORS[factory.product.sectorId].emoji : '⚑'}</text>}
+                    </>}
                     {cityName && !atlas && cityName.split(/[-\s]+/).slice(0, 3).map((part, i) => <text key={i} x={x} y={y - radius * .67 + i * 7} className="hx-city-name" textAnchor="middle" fill={color}>{part}</text>)}
-                    <text x={x} y={y + radius * .7} textAnchor="middle" fontSize="8" fontWeight={mine ? 800 : 600} fill={color}
+                    <text x={x} y={y + radius * .7} textAnchor="middle" fontSize={atlas ? Math.min(radius * .48, 10 * displayRatio) : 8} fontWeight={mine ? 800 : 600} fill={color}
                       className={cx('hx-id', (selected || current || mine) && 'hx-id-on')}>{hex.id}</text>
                     {mine && <g className="hx-own-badge" transform={`translate(${x - radius * .64} ${y + radius * .24})`}><rect x="-5" y="-5" width="10" height="10" rx="1" fill="#faf6ec" stroke={ownColor} strokeWidth="2" /><rect x="-2" y="-2" width="4" height="4" fill={ownColor} /></g>}
                     {terrain && <g transform={`translate(${x - radius * .56} ${y - radius * .58}) scale(.6)`} fill="#faf6ec" stroke="#1b1a17" strokeWidth="1.6"><path d={STAR} /></g>}
@@ -379,7 +395,7 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
               );
             })}
             {referenceHex && <g className="hx-reference-outline" aria-hidden="true" pointerEvents="none" data-hx-reference-outline={referenceHex.id}>
-              <polygon points={referenceHex.terrain === 'island' ? islandCell(referenceHex) : hexParcel(referenceHex, proj)} fill="none"
+              <polygon points={referenceHex.terrain === 'island' ? islandCell(referenceHex) : parcel(referenceHex, proj)} fill="none"
                 stroke={REFERENCE_COLOR} strokeWidth="4" strokeLinejoin="round"
                 transform={`translate(${(proj.px(referenceHex.x) * .12).toFixed(2)} ${(proj.py(referenceHex.y) * .12).toFixed(2)}) scale(.88)`} />
               {ghost && <g className="hx-simulated-installation" data-hx-simulated-origin={referenceHex.id} transform={`translate(${proj.px(anchorPoint(referenceHex).x) + (referenceHex.city || referenceHex.deposit || hexFactory(view, referenceHex.id) ? HEX_R * proj.scale * .36 : 0)} ${proj.py(anchorPoint(referenceHex).y)})`}>
@@ -389,8 +405,8 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
               </g>}
             </g>}
             {selectedHex && (!onInspect || comparing && selectedHex.id !== referenceHex?.id) && <g className="hx-selection-outline" aria-hidden="true" pointerEvents="none">
-              <polygon className="hx-selection-halo" points={selectedHex.terrain === 'island' ? islandCell(selectedHex) : hexParcel(selectedHex, proj)} fill="none" stroke="#faf6ec" strokeWidth="7" strokeLinejoin="round" />
-              <polygon className="hx-selection-ring" points={selectedHex.terrain === 'island' ? islandCell(selectedHex) : hexParcel(selectedHex, proj)} fill="none" stroke={comparing ? '#c04815' : SELECTED_COLOR} strokeWidth="4" strokeDasharray="7 4" strokeLinejoin="round" />
+              <polygon className="hx-selection-halo" points={selectedHex.terrain === 'island' ? islandCell(selectedHex) : parcel(selectedHex, proj)} fill="none" stroke="#faf6ec" strokeWidth="7" strokeLinejoin="round" />
+              <polygon className="hx-selection-ring" points={selectedHex.terrain === 'island' ? islandCell(selectedHex) : parcel(selectedHex, proj)} fill="none" stroke={comparing ? '#c04815' : SELECTED_COLOR} strokeWidth="4" strokeDasharray="7 4" strokeLinejoin="round" />
             </g>}
           </g>
           {atlas && <g aria-hidden="true" pointerEvents="none">
@@ -398,15 +414,20 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
               if (!hex.city) return null;
               const left = hex.city === 'east' || hex.city === 'north_east';
               const x = proj.px(hex.x) + (left ? -1 : 1) * 10 * displayRatio;
-              const y = proj.py(hex.y) - 9 * displayRatio;
+              const y = proj.py(hex.y) - Math.min(HEX_R * proj.scale * .63, 22 * displayRatio);
+              // A long coastal name must never be split by an origin/target label.
+              const labelW = content.mapNames.cities[hex.city].length * 6.6 * displayRatio;
+              const start = left ? x - labelW : x;
+              if (markLabels.some(mark => mark.x + mark.width / 2 > start && mark.x - mark.width / 2 < start + labelW
+                && mark.y < y + 4 * displayRatio && mark.y + mark.height > y - 10 * displayRatio)) return null;
               return <text key={hex.id} x={x} y={y} textAnchor={left ? 'end' : 'start'} className="map-serif"
                 fontSize={10.5 * displayRatio} fontWeight="700" fill="#143f3c"
                 paintOrder="stroke" stroke="#fff9e6" strokeWidth={3 * displayRatio}>{content.mapNames.cities[hex.city]}</text>;
             })}
           </g>}
-          <g className="hx-coordinates" aria-hidden="true" pointerEvents="none" style={atlas ? { fontSize: 9 * displayRatio } : undefined}>
-            {[...new Set(grid.map((hex) => hex.q))].map((q) => <text key={q} x={proj.px(view.config.mapMode === 'square' ? q * SQUARE_SIZE : q * Math.sqrt(3) * HEX_R)} y={proj.py(30)} textAnchor="middle">{String.fromCharCode((view.config.mapMode === 'square' ? 65 : 64) + q)}</text>)}
-            {[...new Set(grid.map((hex) => hex.r))].sort((a, b) => a - b).map((r) => <text key={r} x={proj.px(28)} y={proj.py(view.config.mapMode === 'square' ? r * SQUARE_SIZE : r * HEX_R * 1.5) + 3} textAnchor="middle">{r + 1}</text>)}
+          <g className="hx-coordinates" aria-hidden="true" pointerEvents="none" style={atlas ? { fontSize: 10 * displayRatio } : undefined}>
+            {[...new Set(grid.map((hex) => hex.q))].map((q) => <text key={q} x={proj.px(view.config.mapMode === 'square' ? q * SQUARE_SIZE : q * Math.sqrt(3) * HEX_R)} y={atlas ? Math.max(13 * displayRatio, proj.py(0)) : proj.py(30)} textAnchor="middle">{String.fromCharCode((view.config.mapMode === 'square' ? 65 : 64) + q)}</text>)}
+            {[...new Set(grid.map((hex) => hex.r))].sort((a, b) => a - b).map((r) => <text key={r} x={atlas ? Math.max(14 * displayRatio, proj.px(0)) : proj.px(28)} y={proj.py(view.config.mapMode === 'square' ? r * SQUARE_SIZE : r * HEX_R * 1.5) + 3} textAnchor="middle">{r + 1}</text>)}
           </g>
           {flows && flowModel && <MapFlowLayer proj={proj} model={flowModel} mode={flowMode} figures={showFlowFigures} rivals={showRivals} obstacles={iconBoxes} />}
           {scenarioRoute && <g className="hx-scenario-route" role="img" aria-label={markers.scenarioRoute(referenceHex!.id, selectedHex!.id)} pointerEvents="none">
@@ -417,7 +438,8 @@ export function HexBoard({ view, selectedId, onSelect, onInspect, onSelectRefere
           <g className="hx-reference-labels" aria-hidden="true" pointerEvents="none">
             {markLabels.map(mark => <g key={mark.hex.id} data-hx-map-label={mark.hex.id}>
               <title>{mark.name}</title>
-              <rect x={mark.x - mark.width / 2} y={mark.y} width={mark.width} height={mark.height} rx={3 * displayRatio} fill="#faf6ec" fillOpacity=".94" />
+              <rect x={mark.x - mark.width / 2} y={mark.y} width={mark.width} height={mark.height} rx={3 * displayRatio} fill="#fffaf0" fillOpacity=".97"
+                stroke={mark.origin ? REFERENCE_COLOR : '#a63d11'} strokeWidth={displayRatio} />
               <text x={mark.x} y={mark.y + 14 * displayRatio} textAnchor="middle" fontSize={markFont} fill={mark.origin ? REFERENCE_COLOR : '#a63d11'} fontWeight="700">{mark.title}</text>
               {mark.shortName && <text x={mark.x} y={mark.y + 29 * displayRatio} textAnchor="middle" fontSize={markFont} fill="#1b1a17">{mark.shortName}</text>}
             </g>)}
