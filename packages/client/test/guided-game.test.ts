@@ -52,6 +52,19 @@ describe('parcours guidé de deux trimestres', () => {
     expect(isTutorialVisible(dismissTutorial(state), room, 2)).toBe(false);
   });
 
+  it('entérine la fin du guide après la clôture instantanée sans réutiliser la disponibilité de T1 à T2', () => {
+    const game = fixture();
+    let state = markSeen(startGuidedTutorial(room), room, 'ready');
+    resolveTurn(game);
+    for (const mark of ['recap', 'review', 'adjustment', 'secondStocks', 'launchIntro'] as const) state = markSeen(state, room, mark);
+    const second = tutorialSteps(getPlayerView(game, 'me'), state, room);
+    expect(second.filter(s => !s.done).map(s => s.id)).toEqual(['ready']);
+    resolveTurn(game);
+    const third = tutorialSteps(getPlayerView(game, 'me'), state, room);
+    expect(third.every(s => s.done)).toBe(true);
+    expect(withCompletion(state, room, 3, third).celebrated).toBe(room);
+  });
+
   it('mémorise la prévision privée de T1 et compare au rapport de T1 sans prendre les prix de T2', () => {
     const game = fixture();
     const first = getPlayerView(game, 'me');
@@ -117,11 +130,15 @@ describe.each(['fr', 'en'] as const)('guide bilingue (%s)', (lang) => {
     setState({ ...initial, lang, tutorial: state, session: { roomCode: room, playerId: 'me', token: 'test' }, view });
     const html = renderToStaticMarkup(createElement(GameProvider, { view }, createElement(TutorialChecklist, { goTo: () => {} })));
     const messages = learningMessages(lang);
-    expect(html).toContain(messages.forecast);
-    expect(html).toContain(messages.actual);
-    expect(html).toContain(messages.steps.stocks.label);
-    expect(html).toContain(messages.steps.launchIntro.label);
-    expect(html).toContain('table');
+    expect(html).toContain(messages.steps.recap.label);
+    expect(html).not.toContain(messages.forecast);
+    setState({ tutorial: markSeen(state, room, 'recap') });
+    const review = renderToStaticMarkup(createElement(GameProvider, { view }, createElement(TutorialChecklist, { goTo: () => {} })));
+    expect(review).toContain(messages.forecast);
+    expect(review).toContain(messages.actual);
+    expect(review).not.toContain(messages.steps.stocks.label);
+    expect(review).not.toContain(messages.steps.launchIntro.label);
+    expect(review).toContain('table');
   });
 });
 
@@ -150,7 +167,7 @@ describe('textes du guide', () => {
       const factories = messages(lang).game.tabs.factories.replace(/^\S+\s/, '');
       for (const id of ['factories', 'comparison', 'decisions', 'review', 'adjustment'] as const) expect(m.steps[id].go).toBe(factories);
       // Le lancement se découvre sur « La carte » : le bouton de l'étape y mène.
-      expect(m.steps.launchIntro.go).toBe(messages(lang).game.tabs.map.replace(/^\S+\s/, ''));
+      expect(m.steps.launchIntro.go).toBe(messages(lang).game.tabs.map);
       // « Prêt » sur un bouton de la checklist laisserait croire qu'il déclare le joueur prêt : il montre seulement où cliquer.
       expect(m.steps.ready.go).toBe(messages(lang).tutorial.steps.ready.go);
     }

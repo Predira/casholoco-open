@@ -2,28 +2,19 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CITIES, COASTLINE, ISLAND, LAKE, MAP_HEIGHT, MAP_WIDTH, RIVERS, ROADS, roadPoints, type MapPoint } from '@muchomoney/core';
-import { placeIslandLabel, type LabelRect } from './labelLayout';
+import { CITIES, COASTLINE, ISLAND, LAKE, RIVERS, ROADS, roadPoints, type MapPoint } from '@muchomoney/core';
+import { coastalWater, escarpment, meadowTexture, worldPoint } from './landscape';
+import { routePaint } from './routePaint';
+import { Scenery, onLand } from './scenery';
+import { placeIslandLabel, placeParcelLabel, type LabelRect } from './labelLayout';
 import { islandPickMeshes, visibleIslandPickMeshes } from './picking';
 import { ISLAND_MARKER_COLORS } from './markers';
 import { ISOMETRIC_KM_PER_UNIT, pointAlongRoute, scenerySeed, type IslandModel, type IslandRoute } from './isometricModel';
 
 const UNIT = ISOMETRIC_KM_PER_UNIT;
-const X0 = MAP_WIDTH / (2 * UNIT), Z0 = MAP_HEIGHT / (2 * UNIT);
-const PALETTE = { grass: '#aabd78', soil: '#cdbb86', shore: '#ece2b0', water: '#72b6b1', deep: '#559e9f',
-  road: '#79827a', curb: '#d8d5b5', roof: '#c87952', wall: '#f1dec1', shadow: '#50695b', leaf: '#5b9269',
-  stone: '#a5a48c', cream: '#fff1cf' };
-const worldPoint = (p: MapPoint, height = 0) => new THREE.Vector3(p.x / UNIT - X0, height, p.y / UNIT - Z0);
+const PALETTE = { water: '#40b8c5', road: '#677584', curb: '#fff2ca', roof: '#c87952', wall: '#f1dec1',
+  leaf: '#398459', cream: '#fff8d9' };
 const modifiedGesture = (event: MouseEvent) => event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
-const inside = (p: MapPoint, polygon: readonly MapPoint[]) => {
-  let result = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i], b = polygon[j];
-    if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) result = !result;
-  }
-  return result;
-};
-const onLand = (p: MapPoint) => (inside(p, COASTLINE) && !inside(p, LAKE)) || inside(p, ISLAND);
 let libraryPromise: Promise<THREE.Group> | null = null;
 function loadLibrary(): Promise<THREE.Group> {
   libraryPromise ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}isometric/library.glb`).then(gltf => gltf.scene).catch(error => {
@@ -50,6 +41,7 @@ export interface IslandSceneState {
   frozen: boolean;
   grid: boolean;
   hideRivals: boolean;
+  supplyRoutes?: boolean;
 }
 
 /** One owned renderer per mounted board. Reuses the static island and a compact, material-merged Blender kit. */
@@ -88,7 +80,10 @@ export class IslandScene {
   private actors: Actor[] = [];
   private pedestrians: Actor[] = [];
   private ambient: Actor[] = [];
-  private waveLines: THREE.Line[] = [];
+  private tide = { value: 0 };
+  private overview = false;
+  private renderingCamera = false;
+  private lastDraw = 0;
   private hovered: string | null = null;
   private disposed = false;
   private contextLost = false;
@@ -116,27 +111,28 @@ export class IslandScene {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
+    // Moving actors are illustrative. Bake only scenery and built sites, once per model change.
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.background = new THREE.Color('#d4e8dc');
-    this.scene.fog = new THREE.Fog('#d4e8dc', 42, 85);
-    this.scene.add(new THREE.HemisphereLight('#fff3d8', '#648b83', 1.9));
-    const sun = new THREE.DirectionalLight('#fff0cb', 2.2);
-    sun.position.set(-10, 20, -9); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    this.scene.background = new THREE.Color('#267d9e');
+    this.scene.add(new THREE.HemisphereLight('#fff8e9', '#acc6de', 1.53));
+    const sun = new THREE.DirectionalLight('#fff4da', 2.15);
+    sun.position.set(-11, 16, 5); sun.castShadow = true;
+    const resolution = this.canvas.parentElement!.getBoundingClientRect().width < 500 ? 1024 : 2048;
+    sun.shadow.mapSize.set(resolution, resolution);
     sun.shadow.camera.left = -15; sun.shadow.camera.right = 15;
     sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
     sun.shadow.camera.near = 1; sun.shadow.camera.far = 55;
-    sun.shadow.normalBias = .025; sun.shadow.bias = -.00015;
+    sun.shadow.normalBias = .008; sun.shadow.bias = -.00015;
     this.scene.add(sun);
     this.scene.add(this.staticWorld, this.dynamic, this.pickables, this.overlay, this.routeGroup, this.ghost);
     this.generatedGeometries.add(this.boxes); this.generatedGeometries.add(this.cylinders);
     this.generatedGeometries.add(this.cones); this.generatedGeometries.add(this.cellPlane);
     this.selection = this.outline(ISLAND_MARKER_COLORS.selected, .98, .09);
-    this.inspection = this.outline(ISLAND_MARKER_COLORS.hover, .94, .10);
-    this.reference = this.outline(ISLAND_MARKER_COLORS.reference, .88, .105);
+    this.inspection = this.outline(ISLAND_MARKER_COLORS.hover, .89, .10);
+    this.reference = this.outline(ISLAND_MARKER_COLORS.reference, .97, .105);
     this.scene.add(this.selection, this.inspection, this.reference);
     this.selection.visible = this.inspection.visible = this.reference.visible = false;
     this.controls = new OrbitControls(this.camera, canvas);
@@ -144,10 +140,15 @@ export class IslandScene {
     this.controls.enableDamping = false;
     this.controls.screenSpacePanning = false;
     this.controls.zoomSpeed = .7;
-    this.controls.minZoom = .55; this.controls.maxZoom = 5;
+    this.controls.minZoom = .55; this.controls.maxZoom = 7.5;
+    this.controls.zoomToCursor = true;
+    this.raycaster.layers.enable(1);
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
-    this.controls.addEventListener('change', () => { this.needsRender = true; });
+    this.controls.addEventListener('change', () => {
+      if (!this.renderingCamera) this.overview = false;
+      this.needsRender = true;
+    });
     this.buildIsland();
     this.setCamera(new THREE.Vector3(), this.viewSpan);
     this.on(canvas, 'pointerdown', event => {
@@ -226,7 +227,19 @@ export class IslandScene {
     const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-r, height, -r), new THREE.Vector3(r, height, -r), new THREE.Vector3(r, height, r), new THREE.Vector3(-r, height, r)]);
     const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1, depthTest: false });
     this.generatedGeometries.add(geometry); this.generatedMaterials.add(material);
-    const line = new THREE.LineLoop(geometry, material); line.renderOrder = 10; return line;
+    const line = new THREE.LineLoop(geometry, material); line.renderOrder = 10;
+    // The usual 1 px WebGL line vanishes at island scale. A thin backed rim remains visible over roofs.
+    const addRim = (width: number, tint: string, order: number) => {
+      const strip = new THREE.MeshBasicMaterial({ color: tint, transparent: true, depthTest: false, depthWrite: false });
+      this.generatedMaterials.add(strip);
+      for (const sign of [-1, 1]) for (const horizontal of [true, false]) {
+        const part = new THREE.Mesh(this.boxes, strip);
+        part.position.set(horizontal ? 0 : r * sign, height, horizontal ? r * sign : 0);
+        part.scale.set(horizontal ? side + width : width, .004, horizontal ? width : side + width);
+        part.renderOrder = order; line.add(part);
+      }
+    };
+    addRim(.061, '#fff8db', 8); addRim(.036, color, 9); return line;
   }
   private shape(points: readonly MapPoint[]) {
     const shape = new THREE.Shape();
@@ -236,15 +249,21 @@ export class IslandScene {
   private land(points: readonly MapPoint[], lake = false) {
     const shape = this.shape(points);
     if (lake) { const hole = this.shape([...LAKE].reverse()); shape.holes.push(hole); }
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: .35, bevelEnabled: true, bevelSegments: 1, steps: 1, bevelSize: .045, bevelThickness: .025 });
-    geometry.rotateX(-Math.PI / 2); geometry.translate(0, -.35, 0);
-    this.generatedGeometries.add(geometry);
-    const mesh = new THREE.Mesh(geometry, [this.mat(PALETTE.grass), this.mat(PALETTE.soil)]);
-    mesh.receiveShadow = true; this.staticWorld.add(mesh);
-    const edge = new THREE.BufferGeometry().setFromPoints([...points, points[0]].map(p => worldPoint(p, -.17)));
-    this.generatedGeometries.add(edge);
-    const material = new THREE.LineBasicMaterial({ color: PALETTE.cream, transparent: true, opacity: .55 });
-    this.generatedMaterials.add(material); this.staticWorld.add(new THREE.Line(edge, material));
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(-Math.PI / 2); geometry.translate(0, .025, 0);
+    const texture = meadowTexture();
+    this.generatedTextures.add(texture);
+    const green = new THREE.MeshStandardMaterial({ map: texture });
+    this.generatedMaterials.add(green); this.generatedGeometries.add(geometry);
+    const mesh = new THREE.Mesh(geometry, green); mesh.receiveShadow = true; this.staticWorld.add(mesh);
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.generatedMaterials.add(material);
+    const cliff = (outline: readonly MapPoint[], inward = false) => {
+      const wall = escarpment(outline, inward);
+      this.generatedGeometries.add(wall); this.staticWorld.add(new THREE.Mesh(wall, material));
+    };
+    cliff(points);
+    if (lake) cliff(LAKE, true);
   }
   private line(points: readonly MapPoint[], color: string, height: number, dashed = false, parent: THREE.Object3D = this.staticWorld) {
     const geometry = new THREE.BufferGeometry().setFromPoints(points.map(p => worldPoint(p, height)));
@@ -269,10 +288,14 @@ export class IslandScene {
     const mesh = new THREE.Mesh(geometry, this.mat(color)); mesh.receiveShadow = true; parent.add(mesh); return mesh;
   }
   private buildIsland() {
-    const water = this.box(this.staticWorld, 0, -.57, 0, 140, .2, 140, PALETTE.water);
-    water.castShadow = false;
+    const { sea, shore, time } = coastalWater();
+    this.generatedGeometries.add(sea.geometry); this.generatedMaterials.add(sea.material);
+    this.generatedTextures.add(shore); this.staticWorld.add(sea); this.tide = time;
     this.land(COASTLINE, true); this.land(ISLAND);
-    for (const river of RIVERS) this.ribbon(river, .08, PALETTE.water, .035);
+    for (const river of RIVERS) {
+      this.ribbon(river, .21, '#d7c58c', .031);
+      this.ribbon(river, .16, PALETTE.water, .035);
+    }
     for (const road of ROADS) {
       const points = roadPoints(road);
       if (road.kind === 'sea') { this.line(points, '#dbe9cb', -.29, true); continue; }
@@ -281,14 +304,21 @@ export class IslandScene {
       this.ribbon(points, width, PALETTE.road, .043);
       if (road.kind !== 'mountain') this.line(points, '#e7e6c8', .049, true);
     }
-    for (let i = 0; i < 22; i++) {
-      const x = -19 + scenerySeed(`water-x-${i}`) * 38, z = -20 + scenerySeed(`water-z-${i}`) * 40;
-      // Broad ocean ripples use a constant count and carry no transport information.
-      if (Math.abs(x) < 8 && Math.abs(z) < 10) continue;
-      const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, -.355, z), new THREE.Vector3(x + .3, -.355, z + .03), new THREE.Vector3(x + 1.4, -.355, z)]);
-      const material = new THREE.LineBasicMaterial({ color: '#e5f1d7', transparent: true, opacity: .3 });
-      this.generatedGeometries.add(geometry); this.generatedMaterials.add(material);
-      const line = new THREE.Line(geometry, material); this.staticWorld.add(line); this.waveLines.push(line);
+    // All non-interactive road segments of a material can share a single draw call.
+    const roads = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const mesh of this.staticWorld.children) {
+      if (!(mesh instanceof THREE.Mesh) || !mesh.geometry.attributes.position || mesh.geometry.attributes.uv || mesh.geometry.attributes.color) continue;
+      const parts = roads.get(mesh.material) ?? []; parts.push(mesh); roads.set(mesh.material, parts);
+    }
+    for (const [material, parts] of roads) {
+      if (parts.length < 2) continue;
+      const merged = mergeGeometries(parts.map(mesh => mesh.geometry));
+      if (!merged) continue;
+      for (const mesh of parts) {
+        this.staticWorld.remove(mesh); this.generatedGeometries.delete(mesh.geometry); mesh.geometry.dispose();
+      }
+      this.generatedGeometries.add(merged);
+      const strip = new THREE.Mesh(merged, material); strip.receiveShadow = true; this.staticWorld.add(strip);
     }
   }
 
@@ -387,11 +417,15 @@ export class IslandScene {
     pickerMaterial.userData.transient = true;
     for (const cell of model.cells) {
       const pick = new THREE.Mesh(this.cellPlane, pickerMaterial); pick.rotation.x = -Math.PI / 2;
+      // Only the raycaster enables layer 1. Suppress one empty draw call per parcel.
+      pick.layers.set(1);
       pick.position.copy(worldPoint(cell, .055)); pick.userData.cellId = cell.id; this.pickables.add(pick);
     }
+    const details = new Scenery();
     const ownedCells = new Set(model.ownedLand.map(land => land.cellId));
     for (const land of model.ownedLand) {
       const cell = model.cells.find(cell => cell.id === land.cellId); if (!cell) continue;
+      details.foundation(cell, .98);
       const claim = new THREE.Group(); claim.position.copy(worldPoint(cell));
       // Solid painted curbs persist when the grid is hidden. Selection/reference sit outside/inside them.
       for (const z of [-.465, .465]) this.box(claim, 0, .055, z, .96, .018, .03, land.color);
@@ -402,13 +436,18 @@ export class IslandScene {
     }
     for (const factory of model.factories) {
       const group = new THREE.Group(); group.position.copy(worldPoint(factory.point, .04)); group.userData.cellId = factory.cellId;
-      this.box(group, 0, -.025, 0, .9, .035, .88, '#d5d1b1');
+      if (!ownedCells.has(factory.cellId)) details.foundation(factory.point, .97);
+      if (!this.state?.hideRivals || factory.mine) details.works(factory.point, factory.constructing || factory.pendingExtension);
+      this.box(group, 0, -.023, 0, .9, .04, .88, '#d4c8ae');
       const building = this.asset(`factory_${factory.sectorId}`, factory.color);
       // Every plant's footprint remains inside its parcel; existing factory objects never move when expanded.
-      building.scale.setScalar(factory.incubator ? .65 : .8); group.add(building);
+      const size = factory.incubator ? .74 : .93;
+      building.scale.set(size, size * 1.16, size); building.position.set(-.018, .017, -.028); group.add(building);
       if (factory.extensionRatio > .01) {
         const module = this.asset(['energy_drinks', 'yogurts'].includes(factory.sectorId) ? 'extension_tanks' : 'extension_warehouse', factory.color);
-        module.position.set(.32, .015, -.05); module.scale.set(.85 * Math.max(.35, factory.extensionRatio), .85, .85); group.add(module);
+        const width = .35 + .5 * factory.extensionRatio;
+        module.position.set(.434 - .12 * width, .017, -.036);
+        module.scale.set(width, 1 + .5 * factory.extensionRatio, 1.18); group.add(module);
       }
       if (factory.constructing || factory.pendingExtension) {
         const construction = this.asset('construction', '#dfad48');
@@ -436,15 +475,22 @@ export class IslandScene {
     }
     for (const site of model.sites) {
       const group = new THREE.Group(); group.position.copy(worldPoint(site.point, .02));
+      details.foundation(site.point, .83);
       const building = this.asset(`site_${site.commodityId}`, site.color); group.add(building);
       if (site.constructing) { const construction = this.asset('construction'); construction.scale.setScalar(.9); group.add(construction); }
-      if (!site.companyId) { this.box(group, -.36, 0, .34, .025, .26, .025, '#9a8056'); this.box(group, -.36, .18, .34, .2, .12, .02, '#f3d48a'); }
+      if (!site.companyId) {
+        this.box(group, -.285, 0, .245, .025, .27, .025, '#815e39');
+        this.box(group, -.285, .18, .245, .165, .11, .025, '#f5cb6b');
+      }
       if (site.dormant) this.box(group, 0, .04, .36, .7, .035, .02, '#b49c76');
       if (site.cellId) group.traverse(child => { child.userData.cellId = site.cellId; });
       this.dynamic.add(group);
     }
-    this.scenery(model);
+    details.coast(); this.scenery(model, details); details.install(this.dynamic);
     this.pickMeshes = islandPickMeshes([this.pickables, this.dynamic]);
+    this.excludeMovingShadows(this.pedestrians);
+    this.excludeMovingShadows(this.ambient);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private ownershipFlag(parent: THREE.Object3D, color: string) {
@@ -455,44 +501,59 @@ export class IslandScene {
     this.box(parent, -.235, .55, .36, .28, .15, .022, color);
   }
 
-  private scenery(model: IslandModel) {
+  private scenery(model: IslandModel, details: Scenery) {
     const ownedCells = new Set(model.ownedLand.map(land => land.cellId));
     // Keep purchased lots clear of decorative buildings/trees, so an empty property reads as an empty lot.
     const blocked = [...model.factories.map(f => f.point), ...model.sites.map(s => s.point),
       ...model.cells.filter(cell => ownedCells.has(cell.id))];
     const free = (p: MapPoint, radius: number) => !blocked.some(b => Math.hypot(b.x - p.x, b.y - p.y) < radius);
-    const trees: THREE.Matrix4[] = [], houses: THREE.Matrix4[] = [];
+    const trees: THREE.Matrix4[] = [], pines: THREE.Matrix4[] = [], houses: THREE.Matrix4[] = [], civic: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
+    const place = (p: MapPoint, scale: number, angle: number, group: THREE.Matrix4[]) => {
+      dummy.position.copy(worldPoint(p, .03)); dummy.rotation.set(0, angle, 0);
+      dummy.scale.setScalar(scale); dummy.updateMatrix(); group.push(dummy.matrix.clone());
+    };
     for (const cell of model.cells) {
       if (cell.city || cell.deposit || ownedCells.has(cell.id) || !free(cell, 60)) continue;
-      const n = cell.terrain === 'mountain' ? 2 : 3;
-      for (let i = 0; i < n; i++) {
-        const x = cell.x + (scenerySeed(`${cell.id}:x${i}`) - .5) * 60;
-        const y = cell.y + (scenerySeed(`${cell.id}:y${i}`) - .5) * 60;
-        if (!onLand({ x, y }) || !free({ x, y }, 55) || this.nearRoad({ x, y }, .16)) continue;
-        dummy.position.copy(worldPoint({ x, y }, .03)); dummy.rotation.set(0, scenerySeed(`${cell.id}:r${i}`) * Math.PI * 2, 0);
-        dummy.scale.setScalar(1.3 + scenerySeed(`${cell.id}:s${i}`) * 1.1); dummy.updateMatrix(); trees.push(dummy.matrix.clone());
+      if (cell.terrain === 'mountain' && !this.nearRoad(cell, .16)) {
+        details.mountain(cell, cell.id); continue;
       }
-      if (cell.terrain === 'mountain' && scenerySeed(cell.id) > .35) {
-        const p = worldPoint(cell); const rock = new THREE.Mesh(this.cones, this.mat('#a6ad91'));
-        rock.position.set(p.x + .18, .3, p.z - .12); rock.scale.set(.4, .75 + scenerySeed(`peak:${cell.id}`) * .8, .36);
-        rock.castShadow = rock.receiveShadow = true; this.dynamic.add(rock);
+      if (cell.y >= 900 && cell.x < 710 && scenerySeed(`farm-${cell.id}`) < .58 && !this.nearRoad(cell, .5)
+        && [-26, 26].every(dx => [-26, 26].every(dy => onLand({ x: cell.x + dx, y: cell.y + dy })))) {
+        details.field(cell, cell.q % 3 !== 0); continue;
+      }
+      const alpine = cell.x > 640 || cell.y < 225;
+      const n = Math.round(2 + scenerySeed(`grove-${cell.id}`) * (alpine ? 8 : 5));
+      for (let i = 0; i < n; i++) {
+        const x = cell.x + (scenerySeed(`x${i}-${cell.id}`) - .5) * 63;
+        const y = cell.y + (scenerySeed(`y${i}-${cell.id}`) - .5) * 63;
+        const point = { x, y };
+        if (!onLand(point) || !free(point, 55) || this.nearRoad(point, .18)) continue;
+        const tall = scenerySeed(`species-${i}-${cell.id}`) < (alpine ? .88 : .43);
+        const scale = 1.02 + scenerySeed(`size-${i}-${cell.id}`) * (tall ? 1.52 : 1.09);
+        place(point, scale, i * 2.4, tall ? pines : trees);
       }
     }
     for (const city of Object.values(CITIES)) {
-      for (let i = 0; i < 12; i++) {
-        const angle = i / 12 * Math.PI * 2, radius = 50 + (i % 3) * 15;
+      const centre = model.cells.find(cell => cell.city === city.id);
+      if (centre && !ownedCells.has(centre.id) && free(centre, 48)) place(centre, 1.54, 0, civic);
+      const capital = city.id === 'capital';
+      for (let i = 0; i < (capital ? 26 : 16); i++) {
+        const angle = 2.4 * i, radius = 30 + Math.sqrt(i) * 13;
         const p = { x: city.x + Math.cos(angle) * radius, y: city.y + Math.sin(angle) * radius };
-        if (!onLand(p) || !free(p, 36) || this.nearRoad(p, .08)) continue;
-        dummy.position.copy(worldPoint(p, .04)); dummy.rotation.set(0, (i % 4) * Math.PI / 2, 0);
-        dummy.scale.setScalar(.85 + (i % 3) * .15); dummy.updateMatrix(); houses.push(dummy.matrix.clone());
+        if (!onLand(p) || !free(p, 57) || this.nearRoad(p, .12)
+          || (centre && Math.hypot(p.x - centre.x, p.y - centre.y) < 33)) continue;
+        if (i % 3 === 0 || (capital && i % 2 === 0)) details.tower(p, i, capital);
+        else place(p, 1.03 + (i % 3) * .17, (i % 4) * Math.PI / 2, houses);
       }
     }
-    this.instances('tree', trees); this.instances('house', houses);
-    const port = this.asset('port'); port.position.copy(worldPoint({ x: 82, y: 625 }, -.05)); port.rotation.y = Math.PI / 2;
+    this.instances('tree', trees); this.instances('tree_pine', pines);
+    this.instances('house', houses); this.instances('civic', civic);
+    const port = this.asset('port'); port.position.copy(worldPoint({ x: 76, y: 625 }, -.072)); port.rotation.y = -Math.PI / 2;
+    port.scale.set(1.35, 1.56, 1.38); details.foundation({ x: 76, y: 625 }, .84);
     this.dynamic.add(port);
     // Moored boats are scenery. Vehicles on selected economic routes are built separately.
-    const boat = this.asset('boat', '#577e83'); boat.position.copy(worldPoint({ x: 49, y: 645 }, -.32)); boat.rotation.y = .2;
+    const boat = this.asset('boat', '#577e83'); boat.position.copy(worldPoint({ x: 29, y: 645 }, -.342)); boat.rotation.y = .2; boat.scale.setScalar(1.78);
     this.dynamic.add(boat);
     // A fixed handful of local vehicles gives the island life even with economic layers off.
     // Their count, timing, and paths depend only on public geography, never economic quantities.
@@ -520,7 +581,13 @@ export class IslandScene {
     template.traverse(child => {
       if (!(child instanceof THREE.Mesh) || Array.isArray(child.material)) return;
       const instances = new THREE.InstancedMesh(child.geometry, child.material, transforms.length);
-      for (let i = 0; i < transforms.length; i++) instances.setMatrixAt(i, transforms[i].clone().multiply(child.matrixWorld));
+      for (let i = 0; i < transforms.length; i++) {
+        instances.setMatrixAt(i, transforms[i].clone().multiply(child.matrixWorld));
+        if (name.startsWith('tree')) {
+          const tint = new THREE.Color(['#a8ffd7', '#b6e786', '#83edbc', '#8af0dd'][i % 4]);
+          instances.setColorAt(i, tint.multiplyScalar(1.35));
+        }
+      }
       instances.castShadow = instances.receiveShadow = true;
       instances.instanceMatrix.needsUpdate = true; this.dynamic.add(instances);
     });
@@ -528,6 +595,7 @@ export class IslandScene {
 
   private rebuildRoutes(routes: IslandRoute[]) {
     this.clearGroup(this.routeGroup); this.actors = [];
+    for (const mesh of routePaint(routes, Boolean(this.state?.supplyRoutes))) this.routeGroup.add(mesh);
     for (const route of routes) {
       if (route.track && route.kind === 'truck') {
         const track = this.ribbon(route.points, .065, '#b5ac8b', .056, this.routeGroup);
@@ -537,9 +605,6 @@ export class IslandScene {
           track.material = gravel; track.geometry.userData.transient = true;
         }
       }
-      const height = route.kind === 'boat' ? -.25 : route.kind === 'digital' ? .5 : .085;
-      const routeLine = this.line(route.points, route.color, height, route.indicative || route.kind === 'digital', this.routeGroup);
-      routeLine.geometry.userData.transient = true; routeLine.material.userData.transient = true;
       const actor = route.kind === 'digital' ? new THREE.Group() : this.asset(route.kind, route.color);
       if (route.kind === 'digital') {
         const packet = new THREE.Mesh(this.boxes, this.mat(route.color, .2, .25)); packet.scale.set(.07, .07, .07); packet.rotation.z = Math.PI / 4; actor.add(packet);
@@ -548,6 +613,7 @@ export class IslandScene {
       this.routeGroup.add(actor);
       this.actors.push({ object: actor, route, phase: scenerySeed(route.id), speed: .035 });
     }
+    this.excludeMovingShadows(this.actors);
   }
   private rebuildOverlay() {
     this.clearGroup(this.overlay);
@@ -571,7 +637,7 @@ export class IslandScene {
       }
     }
     for (const [color, tiles] of tilesByColor) {
-      const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: economicLayer ? .22 : .32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+      const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: economicLayer ? .6 : .32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
       material.userData.transient = true; this.generatedMaterials.add(material);
       const mesh = new THREE.InstancedMesh(this.cellPlane, material, tiles.length);
       tiles.forEach((matrix, i) => mesh.setMatrixAt(i, matrix)); this.overlay.add(mesh);
@@ -590,7 +656,7 @@ export class IslandScene {
     this.state = next;
     const key = JSON.stringify([next.model.factories, next.model.sites, next.model.ownedLand, next.hideRivals, this.kitLoaded]);
     if (key !== this.modelKey) { this.modelKey = key; this.rebuildBuildings(next.model); }
-    const routesKey = JSON.stringify([next.model.routes, this.kitLoaded]);
+    const routesKey = JSON.stringify([next.model.routes, next.supplyRoutes, this.kitLoaded]);
     if (routesKey !== this.routesKey) { this.routesKey = routesKey; this.rebuildRoutes(next.model.routes); }
     const colorsKey = JSON.stringify([[...next.colors], next.economicLayer, next.grid, next.model.ownedLand]);
     if (colorsKey !== this.coloredKey) { this.coloredKey = colorsKey; this.rebuildOverlay(); }
@@ -598,12 +664,11 @@ export class IslandScene {
     this.placeOutline(this.reference, next.referenceId && next.referenceId !== next.selectedId ? next.referenceId : null);
     if (!this.initialized && next.model.cells.length) {
       this.initialized = true;
-      const initialCell = next.selectedId ?? next.model.factories.find(factory => factory.mine)?.cellId;
-      if (initialCell) this.focus(initialCell); else this.fit();
+      this.fit();
     } else if (next.selectedId && next.selectedId !== previousSelected) {
       const cell = next.model.cells.find(cell => cell.id === next.selectedId);
       const projected = cell && worldPoint(cell).project(this.camera);
-      if (projected && (Math.abs(projected.x) > .85 || Math.abs(projected.y) > .8)) this.focus(next.selectedId);
+      if (projected && (Math.abs(projected.x) > .95 || Math.abs(projected.y) > .93)) this.panTo(next.selectedId);
     }
     this.needsRender = true;
   }
@@ -656,11 +721,18 @@ export class IslandScene {
     object.position.copy(worldPoint(cell, .08)); this.ghost.add(object);
     this.placeOutline(this.inspection, cell.id); this.needsRender = true;
   }
-  private setCamera(target: THREE.Vector3, span: number, zoom = 1) {
+  private get pitch() {
+    return THREE.MathUtils.degToRad(this.width < this.height ? 48 : this.width / this.height > 1.65 ? 32 : 39);
+  }
+  private setCamera(target: THREE.Vector3, span: number, zoom = 1, overview = false) {
     this.viewSpan = span;
+    this.overview = overview;
     this.controls.target.copy(target);
-    this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(this.rotation) * 23, 23, Math.cos(this.rotation) * 23));
-    this.camera.zoom = zoom; this.controls.update(); this.resize(); this.needsRender = true;
+    this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(this.rotation) * 42, Math.tan(this.pitch) * 42, Math.cos(this.rotation) * 42));
+    this.camera.zoom = zoom;
+    this.renderingCamera = true;
+    this.controls.update(); this.renderingCamera = false;
+    this.projectCamera();
   }
   /** Keyboard navigation shifts the map without changing the user's viewing scale. */
   panTo(cellId: string) {
@@ -669,11 +741,28 @@ export class IslandScene {
   }
   focus(cellId: string | null) {
     const cell = cellId && this.state?.model.cells.find(cell => cell.id === cellId);
-    if (cell) this.setCamera(worldPoint(cell), this.width < 500 ? 5.5 : 6.5);
+    if (cell) this.setCamera(worldPoint(cell, .13), this.width < this.height ? 3.9 : 3.25);
   }
-  fit() { this.setCamera(new THREE.Vector3(0, 0, .3), this.width < this.height ? 28 : 22); }
+  /** Fit actual land and offshore sites in projected space. Portrait preserves the long north/south axis. */
+  fit() {
+    const portrait = this.width < this.height;
+    this.rotation = THREE.MathUtils.degToRad(portrait ? 18 : 58);
+    const sin = Math.sin(this.rotation), cos = Math.cos(this.rotation), pitch = Math.sin(this.pitch);
+    const points = [...COASTLINE, ...ISLAND, ...(this.state?.model.sites.map(s => s.point) ?? [])];
+    const box = new THREE.Box2();
+    for (const point of points) {
+      const { x, z } = worldPoint(point);
+      box.expandByPoint(new THREE.Vector2(x * cos - z * sin, (x * sin + z * cos) * pitch));
+    }
+    const size = box.getSize(new THREE.Vector2()), center = box.getCenter(new THREE.Vector2());
+    const availableHeight = Math.max(this.height * .6, this.height - (this.width <= 560 ? 111 : 20));
+    const span = Math.max((size.x + 1.65) * this.height / this.width, (size.y + 1.2) * this.height / availableHeight);
+    const depth = center.y / pitch;
+    this.setCamera(new THREE.Vector3(center.x * cos + depth * sin, .14, depth * cos - center.x * sin), span, 1, true);
+  }
   zoom(direction: number) {
-    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * (direction > 0 ? 1.28 : 1 / 1.28), .55, 5);
+    this.overview = false;
+    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * (direction > 0 ? 1.35 : 1 / 1.35), this.controls.minZoom, this.controls.maxZoom);
     this.camera.updateProjectionMatrix(); this.needsRender = true;
   }
   rotate() { this.rotation += Math.PI / 2; this.setCamera(this.controls.target.clone(), this.viewSpan, this.camera.zoom); }
@@ -682,10 +771,17 @@ export class IslandScene {
     const rect = this.canvas.parentElement!.getBoundingClientRect();
     this.width = Math.max(1, rect.width); this.height = Math.max(1, rect.height);
     this.renderer.setSize(this.width, this.height, false);
+    if (this.overview) this.fit();
+    else this.setCamera(this.controls.target.clone(), this.viewSpan, this.camera.zoom);
+  }
+  private projectCamera() {
     const aspect = this.width / this.height;
     this.camera.left = -this.viewSpan * aspect / 2; this.camera.right = this.viewSpan * aspect / 2;
     this.camera.top = this.viewSpan / 2; this.camera.bottom = -this.viewSpan / 2;
-    this.camera.updateProjectionMatrix(); this.needsRender = true;
+    this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(); this.needsRender = true;
+  }
+  private excludeMovingShadows(actors: Actor[]) {
+    for (const actor of actors) actor.object.traverse(child => { child.castShadow = false; });
   }
   private moveActors(actors: Actor[], seconds: number, pedestrians = false) {
     for (const actor of actors) {
@@ -704,9 +800,10 @@ export class IslandScene {
     const delta = this.lastTime ? Math.min(.08, (now - this.lastTime) / 1000) : 0; this.lastTime = now;
     const moving = this.state && !this.state.frozen;
     if (moving) this.clock += delta;
-    if (moving || this.needsRender) {
+    if (this.needsRender || (moving && now - this.lastDraw >= 1000 / 30 - 1)) {
+      this.lastDraw = now;
       this.moveActors(this.actors, this.clock); this.moveActors(this.pedestrians, this.clock, true); this.moveActors(this.ambient, this.clock);
-      for (let i = 0; i < this.waveLines.length; i++) this.waveLines[i].position.x = Math.sin(this.clock * .17 + i) * .09;
+      this.tide.value = this.clock;
       // Vehicles move continuously; DOM labels only need layout after a camera/content change.
       if (this.needsRender) this.positionLabels();
       this.renderer.render(this.scene, this.camera); this.needsRender = false;
@@ -718,20 +815,49 @@ export class IslandScene {
     const stage = this.canvas.parentElement;
     if (stage) {
       const bounds = stage.getBoundingClientRect();
-      for (const control of stage.querySelectorAll<HTMLElement>('.iso-camera-tools, .iso-map-title, .iso-scene-tools, .iso-map-hint, .iso-asset-status, .iso-placement')) {
+      for (const control of stage.querySelectorAll<HTMLElement>('.iso-camera-tools, .iso-view-tools, .iso-focus, .iso-scene-tools, .iso-map-hint, .iso-asset-status, .iso-placement')) {
         const rect = control.getBoundingClientRect();
         obstacles.push({ x: rect.left - bounds.left - 4, y: rect.top - bounds.top - 4, width: rect.width + 8, height: rect.height + 8 });
       }
     }
-    const cell = this.state?.model.cells.find(cell => cell.id === this.state?.selectedId);
-    if (cell) {
-      const p = worldPoint(cell, .92).project(this.camera), x = (p.x * .5 + .5) * this.width, y = (-p.y * .5 + .5) * this.height;
-      this.label.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
-      const visible = p.z < 1 && x > 8 && x < this.width - 8 && y > 24 && y < this.height - 12;
-      this.label.style.visibility = visible ? 'visible' : 'hidden';
-      if (visible) obstacles.push({ x: x - this.label.offsetWidth / 2 - 4, y: y - this.label.offsetHeight - 4,
-        width: this.label.offsetWidth + 8, height: this.label.offsetHeight + 8 });
-    } else this.label.style.visibility = 'hidden';
+    const viewport = { width: this.width, height: this.height };
+    const screenUnit = this.height * this.camera.zoom / this.viewSpan;
+    const projectParcel = (id: string | null | undefined, element?: HTMLElement | null) => {
+      if (!element) return;
+      const cell = this.state?.model.cells.find(cell => cell.id === id);
+      element.style.visibility = 'hidden';
+      if (!cell) return;
+      const p = worldPoint(cell, .12).project(this.camera);
+      const x = (p.x * .5 + .5) * this.width, y = (-p.y * .5 + .5) * this.height;
+      if (p.z > 1 || x < 0 || y < 0 || x > this.width || y > this.height) return;
+      const unit = Math.min(screenUnit, this.height * .45);
+      const building = this.state?.model.factories.some(factory => factory.cellId === id && (factory.constructing || factory.pendingExtension));
+      const above = building ? 1.07 : .78;
+      const occupied = { x: x - .69 * unit, y: y - above * unit, width: 1.38 * unit, height: (above + .53) * unit };
+      const rect = placeParcelLabel(occupied, { width: element.offsetWidth, height: element.offsetHeight }, viewport, obstacles);
+      obstacles.push(occupied);
+      if (!rect) return;
+      element.style.transform = `translate(${Math.round(rect.x)}px, ${Math.round(rect.y)}px)`;
+      element.style.visibility = 'visible';
+      obstacles.push({ x: rect.x - 3, y: rect.y - 3, width: rect.width + 6, height: rect.height + 6 });
+    };
+    // Do not cover the short ferry between B13 and the capital with the islet's own tag.
+    for (const route of this.state?.model.routes ?? []) {
+      if (route.kind !== 'boat') continue;
+      const segment = pointAlongRoute(route.points, .5);
+      if (!segment) continue;
+      const p = worldPoint(segment.point, -.23).project(this.camera);
+      obstacles.push({ x: (p.x * .5 + .5) * this.width - 6, y: (-p.y * .5 + .5) * this.height - 6, width: 12, height: 12 });
+    }
+    projectParcel(this.state?.selectedId, this.label);
+    projectParcel(this.state?.referenceId, stage?.querySelector<HTMLElement>('.iso-reference-label'));
+    // Keep public markers off the factories even if the overlap solver must omit a city name.
+    for (const plant of this.state?.model.factories ?? []) {
+      if (this.state?.hideRivals && !plant.mine) continue;
+      const p = worldPoint(plant.point, .15).project(this.camera);
+      obstacles.push({ x: (p.x * .5 + .5) * this.width - screenUnit * .54,
+        y: (-p.y * .5 + .5) * this.height - screenUnit * .58, width: screenUnit * 1.08, height: screenUnit });
+    }
     const labels = Object.values(CITIES).flatMap(city => {
       const element = this.cityLabels?.querySelector<HTMLElement>(`[data-iso-city="${city.id}"]`);
       if (!element) return [];

@@ -2,7 +2,7 @@
  * La carte de base : le décor statique (mer, terre, relief, routes, noms des repères, boussole et
  * échelle) extrait de MapView pour être partagé avec le plateau hexagonal (HexBoard). Le
  * <svg> est rendu ici ; les couches propres à chaque écran arrivent en `children`, après le décor.
- * L'onglet carte (MapView) utilise ce même composant : le dessin ne change pas d'un pixel.
+ * La version parcellaire atténue les gravures pour laisser la priorité aux couleurs de l'économie.
  */
 import { memo, useId, type JSX, type ReactNode } from 'react';
 import type { LandmarkId, MapPoint } from '@muchomoney/core';
@@ -17,21 +17,29 @@ import { smoothPath, type MapScale } from './mapModel';
 export const INK2 = '#3d3a33';
 export const MUTED = DARK;
 export const LAND = '#f7f0de';
-const WATER = '#cfdcd8';
-const WAVE = '#8fa9a4';
+const WATER = '#98c8c0';
+const WAVE = '#528e88';
 export const UP = '#1d6b35';
 export const DOWN = '#b0271d';
 export const AUTOPILOT = '#8a8273';
 export const HIGHWAY = '#7a3413';
 export const NATIONAL = '#5b544a';
 export const SEA_LINK = '#2e5c8a';
-const RIVER = '#a9c3bd';
-const MOUNT = '#ece0c2';
+const RIVER = '#69a9aa';
+const MOUNT = '#e9d8b8';
 const ROCK_EDGE = '#b9a678';
-const WATER_TEXT = '#4f6f69';
-const HATCH = '#d6c79f';
+const WATER_TEXT = '#154e50';
+const HATCH = '#ceb278';
 const ROCK_HATCH = '#c9b98f';
-const SHORE = '#e3ebe8';
+const SHORE = '#e8f4df';
+const SEA_INK = '#1c5755';
+
+/** Décors imprimés en aplats, à l'échelle du territoire. Aucun repère de jeu n'est posé ici. */
+const COPSES = [
+  [134, 241, .92], [310, 329, .8], [388, 245, .58], [621, 128, .82], [794, 203, .8],
+  [161, 516, .6], [372, 438, .8], [712, 454, .72], [701, 602, .6], [336, 694, .85],
+  [319, 865, 1], [607, 902, .87], [869, 909, .85], [730, 1040, .62], [928, 1002, .8],
+];
 
 /** Cadre du dessin (km) : le pays plus une marge pour les noms en bord de côte, comme la maquette. */
 export const MAP_VIEW = { x: -40, y: -30, width: 1080, height: 1250 };
@@ -54,7 +62,9 @@ const WATER_LABELS = new Set<LandmarkId>(['sea', 'gulf', 'bay', 'lake', 'river']
  */
 const LABEL_NUDGE: Partial<Record<LandmarkId, { dx?: number; dy?: number }>> = {
   bay: { dy: -38 },
-  gulf: { dx: -35, dy: 130 },
+  gulf: { dx: -47, dy: 168 },
+  cape: { dx: -76, dy: 76 },
+  river: { dx: 38, dy: 70 },
 };
 
 /** Point au milieu (en longueur) d'une ligne brisée, en km. */
@@ -87,6 +97,7 @@ const Scenery = memo(function Scenery({
   names,
   uid,
   scaleBar,
+  parcels,
 }: {
   proj: MapScale;
   small: boolean;
@@ -94,19 +105,45 @@ const Scenery = memo(function Scenery({
   names: Record<LandmarkId, string>;
   uid: string;
   scaleBar: string;
+  parcels: boolean;
 }) {
   const u = (km: number) => km * proj.scale;
   const W = proj.width;
   const H = proj.height;
   const smooth = (pts: MapPoint[], closed: boolean) => smoothPath(pts.map((p) => ({ x: proj.px(p.x), y: proj.py(p.y) })), closed);
   const coast = smooth(COASTLINE, true);
-  const bx = W - u(34);
-  const by = H - u(46);
-  const sx = u(14);
-  const sy = H - u(16);
+  const bx = W - u(95);
+  const by = H - u(79);
+  const sx = u(30);
+  const sy = H - u(31);
+  const island = smooth(ISLAND, true);
+  const lake = smooth(LAKE, true);
+  const km = (x: number, y: number, k = 1) => `translate(${proj.px(x)} ${proj.py(y)}) scale(${u(k)})`;
   return (
     <g>
       <defs>
+        <linearGradient id={`sea-${uid}`} x2="1" y2="1">
+          <stop stopColor="#92bcb8" /><stop offset=".46" stopColor="#c1dcd0" /><stop offset="1" stopColor="#78aaa7" />
+        </linearGradient>
+        <linearGradient id={`coast-${uid}`} x1="0" y1="0" x2=".28" y2="1">
+          <stop stopColor="#f2e7cb" /><stop offset=".48" stopColor="#fcf5e4" /><stop offset="1" stopColor="#ead9ae" />
+        </linearGradient>
+        <pattern id={`chart-${uid}`} width={u(108)} height={u(108)} patternUnits="userSpaceOnUse">
+          <path d="M108 0H0V108" stroke={SEA_INK} strokeOpacity=".24" strokeWidth="1.5" fill="none" transform={`scale(${u(1)})`} />
+          <path d="M29 40q5 -5 10 0t10 0t10 0 M34 46q5 -5 10 0t10 0 M79 88h13" transform={`scale(${u(1)})`}
+            stroke="#edf9e9" strokeOpacity=".52" strokeWidth="2" fill="none" />
+        </pattern>
+        <g id={`wood-${uid}`} fill="#85a884" stroke="#416655" strokeWidth="1.5" strokeLinejoin="round">
+          <path d="M-44 13L-31-15 -19 13Z M14 13L29-21 45 13Z M-10 15L5-35 22 15Z" />
+          <path d="M-32 19L-13-24 6 19Z M5 24L21-8 36 24Z" fill="#adc09a" />
+          <path d="M-13 12V26M21 19V31M-38 27H1M10 31H39" fill="none" />
+        </g>
+        <g id={`vessel-${uid}`} stroke={SEA_INK} strokeWidth="2" strokeLinejoin="round">
+          <path d="M-38-2H38L25 10H-25Z" fill={SEA_INK} />
+          <path d="M-30-2V-16H-15V-2M-22-16V-24H-17V-16" fill="#fffaec" />
+          <path d="M-11-2V-11H6V-2ZM10-2V-11H27V-2Z" fill="#c45332" />
+          <path d="M-52 15H36M-29 21H11" stroke="#fffbea" fill="none" />
+        </g>
         <pattern id={`map-hatch-${uid}`} width={u(6)} height={u(6)} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1={0} y1={0} x2={0} y2={u(6)} stroke={HATCH} strokeWidth={u(1.6)} />
         </pattern>
@@ -119,7 +156,17 @@ const Scenery = memo(function Scenery({
       </defs>
 
       {/* Mer et vagues. */}
-      <rect x={0} y={0} width={W} height={H} fill={WATER} />
+      <rect x={0} y={0} width={W} height={H} fill={`url(#sea-${uid})`} />
+      <rect width={W} height={H} fill={`url(#chart-${uid})`} />
+      <g fill="none" strokeLinejoin="round">
+        <path d={coast} stroke={SEA_INK} strokeOpacity=".4" strokeWidth={u(52)} />
+        <path d={coast} stroke="#b6d6c8" strokeWidth={u(49)} />
+        <path d={coast} stroke={SEA_INK} strokeOpacity=".45" strokeWidth={u(29)} />
+        <path d={coast} stroke="#cee5d7" strokeWidth={u(26)} />
+        <path d={island} stroke={SHORE} strokeWidth={u(12)} />
+      </g>
+      <use href={`#vessel-${uid}`} transform={km(84, 54, .93)} />
+      {!parcels && <use href={`#vessel-${uid}`} transform={km(51, 470, .68)} />}
       {WAVES.map(([wx, wy], i) =>
         wx < MAP_VIEW.x || wx > MAP_VIEW.x + MAP_VIEW.width || wy < MAP_VIEW.y || wy > MAP_VIEW.y + MAP_VIEW.height ? null : (
           <path
@@ -135,36 +182,43 @@ const Scenery = memo(function Scenery({
 
       {/* Terre : liseré clair au large, côte à l'encre, île du golfe. */}
       <path d={coast} fill="none" stroke={SHORE} strokeWidth={u(9)} strokeLinejoin="round" />
-      <path d={coast} fill={LAND} stroke={INK} strokeWidth={u(1.3)} strokeLinejoin="round" />
-      <path d={smooth(ISLAND, true)} fill={LAND} stroke={INK} strokeWidth={u(1.1)} />
+      <path d={coast} fill={parcels ? LAND : `url(#coast-${uid})`} stroke={SEA_INK} strokeWidth={u(3)} strokeLinejoin="round" />
+      <path d={island} fill={LAND} stroke={SEA_INK} strokeWidth={u(2)} />
 
       {/* Relief : plaine hachurée, chaîne de l'est et ses sommets enneigés, fleuves, lac. */}
       <g clipPath={`url(#map-land-${uid})`}>
+        {!parcels && <g opacity=".82">
+          <path transform={km(0, 0)} fill="#c4cfab" opacity=".58"
+            d="M110 109Q124 187 239 223T406 351L318 374Q216 303 131 367L49 340Z M467 908Q476 840 702 864T981 796L1000 966Q822 926 772 1041L649 1088Z" />
+          {COPSES.map(([x, y, scale], i) => <use key={i} href={`#wood-${uid}`} transform={km(x, y, scale)} />)}
+        </g>}
         <ellipse cx={proj.px(320)} cy={proj.py(1085)} rx={u(180)} ry={u(70)} fill={`url(#map-hatch-${uid})`} />
       </g>
       <path d={smooth(MOUNTAIN_RANGE, true)} fill={MOUNT} stroke={ROCK_EDGE} strokeWidth={u(1)} />
       <path d={smooth(MOUNTAIN_RANGE, true)} fill={`url(#map-rock-${uid})`} />
       {PEAKS.map(([mx, my, ms], i) => {
-        const h = u(small ? 7 : 10) * ms;
+        const h = u(parcels ? 17 : 26) * ms;
         const x = proj.px(mx);
         const y = proj.py(my);
         return (
-          <g key={i}>
+          <g key={i} opacity={parcels ? .4 : 1}>
             <path
               d={`M${x - h} ${y + h * 0.55} L${x} ${y - h * 0.75} L${x + h} ${y + h * 0.55} Z`}
               fill={PAPER2}
               stroke={MUTED}
-              strokeWidth={u(0.9)}
+              strokeWidth={u(1.8)}
               strokeLinejoin="round"
             />
-            <path d={`M${x - h * 0.28} ${y - h * 0.37} L${x} ${y - h * 0.75} L${x + h * 0.28} ${y - h * 0.37}`} fill={PAPER} stroke="none" />
+            <path d={`M${x} ${y - h * .75} l${h} ${h * 1.3} h${-h * .84} l${-h * .22} ${-h * .35} Z`} fill="#9b8565" />
+            <path d={`M${x - h * .42} ${y - h * .17} L${x} ${y - h * .75} l${h * .42} ${h * .58} l${-h * .26} ${-h * .11} l${-h * .1} ${h * .21} l${-h * .23} ${-h * .22} Z`} fill={PAPER} />
           </g>
         );
       })}
       {RIVERS.map((r, i) => (
-        <path key={i} d={smooth(r, false)} fill="none" stroke={RIVER} strokeWidth={u(small ? 2.2 : 3)} strokeLinecap="round" />
+        <path key={i} d={smooth(r, false)} fill="none" stroke={RIVER} strokeWidth={u(parcels ? 4 : 7)} strokeLinecap="round" />
       ))}
-      <path d={smooth(LAKE, true)} fill={WATER} stroke={WAVE} strokeWidth={u(1.2)} />
+      <path d={lake} fill={WATER} stroke={WAVE} strokeWidth={u(2)} />
+      <path d={lake} fill={`url(#chart-${uid})`} />
 
       {/* Routes : pipelines et montagne d'abord, autoroutes (filet jaune) par-dessus. */}
       {(['sea', 'mountain', 'road', 'highway'] as const).map((kind) =>
@@ -173,14 +227,14 @@ const Scenery = memo(function Scenery({
           if (kind === 'highway') {
             return (
               <g key={`${kind}-${i}`}>
-                <polyline points={pts} fill="none" stroke={HIGHWAY} strokeWidth={u(small ? 3.4 : 4.6)} strokeLinecap="round" strokeLinejoin="round" />
-                <polyline points={pts} fill="none" stroke={LIT} strokeWidth={u(small ? 1.2 : 1.8)} strokeLinecap="round" strokeLinejoin="round" />
+                <polyline points={pts} fill="none" stroke={HIGHWAY} strokeWidth={u(parcels ? 5 : 8)} strokeLinecap="round" strokeLinejoin="round" />
+                <polyline points={pts} fill="none" stroke={LIT} strokeWidth={u(parcels ? 2 : 4)} strokeLinecap="round" strokeLinejoin="round" />
               </g>
             );
           }
           const style =
             kind === 'road'
-              ? { stroke: NATIONAL, strokeWidth: u(small ? 1.1 : 1.5) }
+              ? { stroke: NATIONAL, strokeWidth: u(parcels ? 1.8 : 3) }
               : kind === 'mountain'
                 ? { stroke: HIGHWAY, strokeWidth: u(small ? 1.1 : 1.5), strokeDasharray: `${u(4)} ${u(2.5)}` }
                 : { stroke: SEA_LINK, strokeWidth: u(small ? 1 : 1.3), strokeDasharray: `${u(5)} ${u(3.5)}` };
@@ -188,7 +242,7 @@ const Scenery = memo(function Scenery({
         }),
       )}
       {/* Écussons A1 / A2 au milieu d'un tronçon de chaque autoroute (ordinateur). */}
-      {!small &&
+      {!small && !parcels &&
         ['A1', 'A2'].map((aid) => {
           const first = ROADS.filter((r) => r.id === aid)[1] ?? ROADS.find((r) => r.id === aid);
           if (!first) return null;
@@ -207,7 +261,7 @@ const Scenery = memo(function Scenery({
 
       {/* Noms des repères : serif italique, l'eau en vert-gris, la mer à la verticale. */}
       {(Object.entries(LANDMARKS) as [LandmarkId, (typeof LANDMARKS)[LandmarkId]][]).map(([lid, l]) => {
-        if (small && (lid === 'river' || lid === 'island' || lid === 'cape')) return null;
+        if (parcels && lid !== 'lake' && lid !== 'bay' || small && (lid === 'river' || lid === 'island' || lid === 'cape' || lid === 'gulf')) return null;
         const water = WATER_LABELS.has(lid);
         const nudge = LABEL_NUDGE[lid];
         const x = proj.px(l.x + (nudge?.dx ?? 0));
@@ -219,7 +273,7 @@ const Scenery = memo(function Scenery({
             x={x}
             y={y}
             transform={rot}
-            fontSize={small ? 8.5 : lid === 'sea' ? 12 : 10}
+            fontSize={parcels ? u(25) : small ? 9 : lid === 'sea' ? 12 : 10}
             fontStyle="italic"
             fill={water ? WATER_TEXT : MUTED}
             textAnchor="middle"
@@ -231,14 +285,17 @@ const Scenery = memo(function Scenery({
         );
       })}
 
-      {/* Boussole et échelle (ordinateur). */}
-      {!small && (
+      {/* Rose des vents gravée et échelle. */}
+      {(
         <g aria-hidden>
-          <g>
-            <path d={`M${bx} ${by - u(14)} l${u(5)} ${u(14)} l${-u(5)} ${-u(4)} l${-u(5)} ${u(4)} z`} fill={INK} />
-            <text x={bx} y={by - u(17)} fontSize={9} textAnchor="middle" fill={INK} fontWeight={700}>
-              N
-            </text>
+          <g transform={`translate(${bx} ${by}) scale(${u(1)})`}>
+            <circle r="35" fill="#faf6ec" stroke={SEA_INK} strokeWidth="2" />
+            <circle r="29" fill="none" stroke={SEA_INK} strokeWidth="2" strokeDasharray="2 4" />
+            {[0, 90, 180, 270].map(angle => <g key={angle} transform={`rotate(${angle})`}>
+              <path d="M-9-9 0-48 9-9 0 0Z" fill={angle ? SEA_INK : DOWN} stroke={INK} strokeWidth="1.5" />
+              <path d="M0-45 8-9 0-1Z" fill={PAPER} />
+            </g>)}
+            <text y="-51" fontSize="22" textAnchor="middle" fill={INK} fontWeight={700}>N</text>
           </g>
           <path
             d={`M${sx} ${sy} h${u(200)} M${sx} ${sy - u(4)} v${u(8)} M${sx + u(100)} ${sy - u(3)} v${u(6)} M${sx + u(200)} ${sy - u(4)} v${u(8)}`}
@@ -263,6 +320,7 @@ export interface BaseMapProps {
   /** Projection km → px (mapScale(largeur, MAP_VIEW)) : le parent possède la projection. */
   proj: MapScale;
   small: boolean;
+  parcels?: boolean;
   animate?: boolean;
   names: Record<LandmarkId, string>;
   scaleBar: string;
@@ -272,12 +330,12 @@ export interface BaseMapProps {
   children?: ReactNode;
 }
 
-export function BaseMap({ proj, small, animate = false, names, scaleBar, mapAria, children }: BaseMapProps): JSX.Element {
+export function BaseMap({ proj, small, parcels = false, animate = false, names, scaleBar, mapAria, children }: BaseMapProps): JSX.Element {
   // Préfixe unique des ids de motifs/clips : deux cartes peuvent cohabiter sur la même page.
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
     <svg className="map-svg" width={proj.width} height={proj.height} viewBox={`0 0 ${proj.width} ${proj.height}`} role="group" aria-label={mapAria}>
-      <Scenery proj={proj} small={small} animate={animate} names={names} uid={uid} scaleBar={scaleBar} />
+      <Scenery proj={proj} small={small} parcels={parcels} animate={animate} names={names} uid={uid} scaleBar={scaleBar} />
       {children}
     </svg>
   );

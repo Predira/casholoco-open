@@ -58,12 +58,14 @@ describe('bots « experts » (GameConfig.botLevel = expert, §10)', () => {
     }
   });
 
-  it('sont nettement plus forts que les bots normaux face au même humain', () => {
+  it('sont nettement plus forts que les bots normaux face au même humain', async () => {
     let expertBots = 0;
     let normalBots = 0;
     let humanVsExperts = 0;
     let humanVsNormal = 0;
     for (let seed = 1; seed <= 12; seed++) {
+      // Let the parallel runner flush its notifications between full games.
+      await new Promise(resolve => setTimeout(resolve, 0));
       const e = play(seed, 'expert');
       const n = play(seed, 'normal');
       const botsWorth = (s: GameState) => s.results!.ranking.filter((r) => r.playerId !== 'h').reduce((sum, r) => sum + r.netWorth, 0);
@@ -75,7 +77,7 @@ describe('bots « experts » (GameConfig.botLevel = expert, §10)', () => {
     expect(expertBots).toBeGreaterThan(normalBots);
     // Plus coriaces, ils laissent aussi moins de place à l'humain passif.
     expect(humanVsExperts).toBeLessThan(humanVsNormal);
-  }, 60_000);
+  }, 180_000);
 
   it('un humain peut toujours reprendre la place d’un bot expert : le bot ne joue plus', () => {
     const s = createGame({ ...config(3), botLevel: 'expert', allowBotTakeover: true }, [human('h'), ...bots(3)]);

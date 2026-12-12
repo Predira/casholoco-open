@@ -48,6 +48,7 @@ export function tutorialBidIntent(view: PlayerView): MapIntent | null {
     const sectorId = launcher.products[0]?.sectorId;
     return { kind: 'launch', companyId: launcher.id, ...(sectorId ? { sectorId } : {}) };
   }
+  if (view.config.industryRules === 'network') return null;
   const product = view.companies
     .filter((c) => c.controllerId === view.you && c.status === 'active')
     .flatMap((c) => c.products.filter((p) => !!p.hexId && view.hexes?.occupied[p.hexId] === c.id))[0];

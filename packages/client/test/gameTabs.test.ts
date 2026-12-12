@@ -47,6 +47,7 @@ describe.each(['fr', 'en'] as const)('barre d’onglets (%s)', (lang) => {
     const t = messages(lang);
     const html = renderToStaticMarkup(createElement(GameProvider, { view, children: createElement(GameScreen) }));
     const tabs = html.slice(html.indexOf('role="tablist"'), html.indexOf('</div>', html.indexOf('role="tablist"')));
+    expect(tabs).toContain('desk-icon');
     expect(tabs).not.toContain('tab-beta');
     expect(tabs).not.toContain(escaped(t.game.tabs.factories));
     expect(tabs).toContain(escaped(t.game.tabs.company));
@@ -55,9 +56,9 @@ describe.each(['fr', 'en'] as const)('barre d’onglets (%s)', (lang) => {
 
   it('libellés courts : « Journal » et « Matières » (en anglais « The paper », « Stocks »)', () => {
     const t = messages(lang);
-    expect(t.game.tabs.journal).toBe(lang === 'fr' ? '📰 Journal' : '📰 The paper');
-    expect(t.game.tabs.commodities).toBe(lang === 'fr' ? '🛢️ Matières' : '🛢️ Commodities');
-    expect(t.game.tabs.stocks).toBe(lang === 'fr' ? '📈 Bourse' : '📈 Stocks');
+    expect(t.game.tabs.journal).toBe(lang === 'fr' ? 'Journal' : 'The paper');
+    expect(t.game.tabs.commodities).toBe(lang === 'fr' ? 'Matières' : 'Commodities');
+    expect(t.game.tabs.stocks).toBe(lang === 'fr' ? 'Bourse' : 'Stocks');
     // Les boutons qui mènent à l'onglet le nomment de la même façon (checklist, flux de la carte).
     const label = t.game.tabs.commodities.replace(/^\S+\s/, '');
     expect(t.tutorial.steps.commodities.go).toBe(label);
@@ -104,7 +105,7 @@ describe('onglets collants', () => {
     const view = fixture('fr', 'hex');
     setState({ lang: 'fr', view, lobby: null });
     const html = renderToStaticMarkup(createElement(GameProvider, { view, children: createElement(GameScreen) }));
-    expect(html).toContain('<nav class="tabs tabs-sticky" role="tablist" aria-label=');
+    expect(html).toMatch(/<nav class="tabs tabs-sticky desk-tabs"[^>]*role="tablist" aria-label=/);
     expect(html).toContain('aria-controls="game-panel"');
     expect(html).toContain('id="game-panel"');
     expect(html.indexOf('class="topbar"')).toBeLessThan(html.indexOf('tabs-sticky'));

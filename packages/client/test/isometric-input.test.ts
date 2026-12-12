@@ -1,6 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode, type KeyboardEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGame, getPlayerView } from '@muchomoney/core';
+import { capitalCellId, createGame, getPlayerView } from '@muchomoney/core';
 import { IsometricBoard, type IsometricBoardProps } from '../src/screens/game/city/isometric/IsometricBoard';
 import { getState, setState, type AppState } from '../src/store';
 
@@ -107,6 +107,22 @@ describe('island canvas keyboard input', () => {
     expect(board.key('ArrowRight')).toHaveBeenCalledOnce();
     expect(board.onSelect).toHaveBeenCalledWith('S-F13');
     expect(runtime.panTo).toHaveBeenCalledWith('S-F13');
+  });
+
+  it('Home reaches the capital from the isolated B13 parcel and End returns to the player factory', () => {
+    const board = mount({ selectedId: 'S-B13' });
+    expect(board.key('Home')).toHaveBeenCalledOnce();
+    expect(board.onSelect).toHaveBeenLastCalledWith(capitalCellId(view.config));
+    expect(runtime.panTo).toHaveBeenLastCalledWith(capitalCellId(view.config));
+    expect(board.key('End')).toHaveBeenCalledOnce();
+    expect(board.onSelect).toHaveBeenLastCalledWith(view.companies[0].products[0].hexId);
+  });
+
+  it('the capital shortcut respects restricted placement pickers', () => {
+    const board = mount({ selectedId: 'S-B13', view: { ...view, hexes: { ...view.hexes!, free: [] } }, selectableOnlyFree: true });
+    expect(board.key('Home')).toHaveBeenCalledOnce();
+    expect(board.onSelect).not.toHaveBeenCalled();
+    expect(runtime.panTo).toHaveBeenCalledWith(capitalCellId(view.config));
   });
 
   it('leaves Tab to the browser so the canvas can be exited', () => {

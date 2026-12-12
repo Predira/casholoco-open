@@ -1,0 +1,40 @@
+.mq-distribution { margin: 3px 0; color: var(--ink); font-weight: 600; }
+.mq-launch { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--rule); font: 12px/1.4 var(--sans); }
+.mq { font: 14px/1.4 var(--sans); }
+.mq p { margin: 6px 0; font-size: 13px; }
+.mq dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
+.mq dt, .mq small, .mq label { font-size: 12px; }
+.mq dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mq small { display: block; font-weight: 400; color: var(--muted); }
+.mq .mq-cash, .mq-total { padding: 10px 12px; margin-block: 10px; background: #e7eee6; color: #163d39; }
+.mq-line { display: grid; grid-template-columns: 1fr 112px 2fr; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--rule); }
+.mq-line input { display: block; width: 100%; font-size: 16px; padding: 4px 8px; margin-block: 3px; border: 1px solid var(--ink); }
+.mq input[aria-invalid=true] { border-color: #9c2f15; background: #ffede2; }
+.mq-footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.mq .btn { min-height: 40px; }
+.mq-outcome h3 { margin-top: 0; }
+@media (max-width: 700px) {
+  .mq { font-size: 13px; }
+  .mq-line { grid-template-columns: 1fr 100px; gap: 6px; }
+  .mq-line dl { grid-column: 1 / -1; }
+  .mq dl { gap: 6px; }
+  .mq dt, .mq small { font-size: 11px; }
+  .mq dd { font-size: 12px; overflow-wrap: anywhere; }
+  .mq .mq-cash, .mq-total { padding: 8px; }
+  .mq-line input, .mq .btn, .mq-launch .btn { min-height: 44px; }
+  .mq-footer .btn { width: 100%; }
+}
+@media (max-width: 355px) {
+  .mq dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.modal.wide:has(.mq) { min-width: 0; max-width: calc(100vw - 20px); }
+.modal:has(.mq) .modal-head h3 { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.mq summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+@media (max-width: 700px) {
+  .mq-footer { position: sticky; bottom: -12px; align-items: center; padding: 8px 0; background: var(--paper); }
+  .mq-footer .btn { flex: 1 1 120px; width: auto; font-size: 13px; white-space: normal; }
+  .mq-footer .btn.ghost { flex: 0 0 auto; }
+  .mq-line, .mq-total { margin-block: 4px; }
+  .mq-line > *, .mq dl div { min-width: 0; overflow-wrap: anywhere; }
+}
+.modal-backdrop:has(.mq) { width: 100vw; height: 100dvh; }

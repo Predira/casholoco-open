@@ -10,6 +10,7 @@ import { cx } from '../../util';
 import { messages, useRoomContent, useT, useUiLang } from '../../i18n';
 import { Rich } from '../../i18n/Rich';
 import { useFmt } from '../../fmt';
+import { PersonalColumn, PinRumor } from './Notebook';
 import { IssueNav } from './IssueNav';
 import { FigureBox, PaperFill } from './paper/PaperFill';
 import { pickFigure } from './paper/figure';
@@ -18,6 +19,8 @@ import './navigationDetails.css';
 
 const RELIABILITY_DOTS: Record<Rumor['reliability'], number> = { faible: 1, moyenne: 2, élevée: 3 };
 interface CompanyNavigation {
+  openFactory?: (id: string, product: string) => void;
+  goTo?: (id: 'markets' | 'commodities' | 'map') => void;
   openCompany?: (companyId: string) => void;
   openStock?: (companyId: string) => void;
 }
@@ -26,7 +29,7 @@ interface CompanyNavigation {
  * `selectedTurn` : numéro conservé par la partie ; null suit le dernier paru.
  * `onTimeline` : ouvrir la chronologie (onglet Classement) sur le trimestre du numéro affiché.
  */
-export function JournalTab({ selectedTurn, onSelectTurn, onTimeline, openCompany, openStock }: CompanyNavigation & {
+export function JournalTab({ selectedTurn, onSelectTurn, onTimeline, openCompany, openStock, openFactory, goTo }: CompanyNavigation & {
   selectedTurn: number | null;
   onSelectTurn: (turn: number | null) => void;
   onTimeline?: (turn: number) => void;
@@ -45,7 +48,7 @@ export function JournalTab({ selectedTurn, onSelectTurn, onTimeline, openCompany
     <div className="journal-wrap">
       {/* La frise est passée sous le graphique des fortunes ; la barre tient lieu d'archives. */}
       <IssueNav issue={issue} isCurrent={isCurrent} onSelect={select} onTimeline={onTimeline} />
-      <Newspaper key={issue.turn} issue={issue} isCurrent={isCurrent} openCompany={openCompany} openStock={openStock} />
+      <Newspaper key={issue.turn} issue={issue} isCurrent={isCurrent} openCompany={openCompany} openStock={openStock} openFactory={openFactory} goTo={goTo} />
     </div>
   );
 }
@@ -55,6 +58,7 @@ function Newspaper({ issue, isCurrent, ...navigation }: CompanyNavigation & { is
   const fmt = useFmt();
   // Les rubriques et les articles partagent la langue du salon.
   const t = messages(fmt.lang);
+  const lang = useUiLang();
   const content = useRoomContent();
   const headline = issue.articles.find((a) => a.kind === 'headline');
   const rest = issue.articles.filter((a) => a !== headline);
@@ -127,6 +131,11 @@ function Newspaper({ issue, isCurrent, ...navigation }: CompanyNavigation & { is
             </section>
           )}
 
+          <button type="button" className="btn tiny ghost jump-logbook" lang={lang} onClick={() => {
+            const target = document.getElementById('player-journal');
+            target?.focus({ preventScroll:true });
+            target?.scrollIntoView({ block:'start' });
+          }}>{lang === 'fr' ? 'Mon journal de bord' : 'My logbook'} ↓</button>
           {briefs.length > 0 && (
             <section className="briefs">
               <h3 className="rubric">{t.journal.briefs}</h3>
@@ -144,6 +153,7 @@ function Newspaper({ issue, isCurrent, ...navigation }: CompanyNavigation & { is
         <PaperFill key={`${issue.turn}|${fmt.lang}|${issue.articles.length}`} issue={issue} figure={figureInBriefs ? null : figure} />
 
         <aside className="paper-side">
+          <PersonalColumn issue={issue} {...navigation} />
           <section>
             <h3 className="rubric">{t.journal.results}</h3>
             {results.length ? (
@@ -178,6 +188,7 @@ function Newspaper({ issue, isCurrent, ...navigation }: CompanyNavigation & { is
                       </span>{' '}
                       {t.reliability[r.reliability] ?? r.reliability}
                     </div>
+                    {isCurrent && <PinRumor turn={issue.turn} index={i} />}
                     <RumorTip turn={issue.turn} index={i} isCurrent={isCurrent} />
                   </li>
                 ))}

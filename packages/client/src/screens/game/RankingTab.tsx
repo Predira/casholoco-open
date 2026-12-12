@@ -1,3 +1,4 @@
+import { preciseScore } from './ledger';
 import { useGame } from '../../hooks/useGame';
 import { LineChart } from '../../components/LineChart';
 import { Delta, PlayerTag, Section } from '../../components/bits';
@@ -52,7 +53,7 @@ function RankingTable() {
   const { view, companiesById } = useGame();
   const t = useT();
   const fmt = useFmt();
-  const players = [...view.players].sort((a, b) => b.netWorth - a.netWorth);
+  const players = [...view.players].sort((a, b) => b.netWorth - a.netWorth || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return (
     <div className="table-scroll">
       <table className="table ranking-table">
@@ -80,7 +81,7 @@ function RankingTable() {
                   {!p.isBot && !p.connected && <span className="small muted">{t.ranking.absent}</span>}
                 </td>
                 <td className="num">
-                  <strong>{fmt.money(p.netWorth)}</strong>
+                  <strong>{preciseScore(p.netWorth, players.map(player => player.netWorth), fmt)}</strong>
                 </td>
                 <td className="num">{last ? <Delta value={change} /> : '—'}</td>
                 <td className="num">{fmt.money(p.cash)}</td>

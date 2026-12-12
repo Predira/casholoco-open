@@ -530,8 +530,8 @@ describe.each(['fr', 'en'] as const)('onglet La carte (%s)', (lang) => {
   const svgStart = html.indexOf('<svg class="map-svg"');
   const svg = html.slice(svgStart, html.indexOf('</svg>', svgStart));
 
-  it('porte le libellé « 🗺️ La carte » et nomme chaque ville du pays', () => {
-    expect(t.game.tabs.map).toContain('🗺️');
+  it('porte le libellé « La carte » et nomme chaque ville du pays', () => {
+    expect(t.game.tabs.map).toBe(lang === 'fr' ? 'La carte' : 'The map');
     expect(html).toContain(escaped(t.game.tabs.map));
     for (const name of Object.values(mapNames.cities)) expect(html).toContain(escaped(name));
   });

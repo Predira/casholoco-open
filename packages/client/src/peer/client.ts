@@ -9,12 +9,12 @@ import { answerHostInvitation, createHostInvitation, peerErrorMessage,
 
 export interface PeerClientState {
   mode: 'idle' | 'host' | 'guest';
-  phase: 'home' | 'lobby' | 'connecting' | 'playing' | 'disconnected';
+  phase: 'home' | 'lobby' | 'connecting' | 'identifying' | 'playing' | 'reconnecting' | 'disconnected';
   busy: boolean;
   error: string | null;
   offerCode: string;
   answerCode: string;
-  players: { id: string; name: string; isBot: boolean; connected: boolean; isHost?: boolean }[];
+  players: { id: string; name: string; companyName?: string; sectorId?: SectorId; color?: string; isBot: boolean; connected: boolean; isHost?: boolean }[];
   canStart: boolean;
 }
 const initial: PeerClientState = { mode: 'idle', phase: 'home', busy: false, error: null,
@@ -50,6 +50,7 @@ function failPending() {
   pending.clear();
 }
 function clearLinks() {
+  if (typeof window !== 'undefined') window.removeEventListener('pagehide', leavePeerGame);
   shuttingDown = true;
   generation++;
   for (const connection of links.values()) connection.close();
@@ -62,11 +63,12 @@ function snapshotForLocal(snapshot: PeerSnapshot, sessionId: string, playerId: s
   if (snapshot.kind === 'lobby') {
     if (snapshot.lobby.you !== playerId) return;
     update({ phase: 'lobby', players: snapshot.lobby.players.map(p => ({ ...p, isHost: p.id === PEER_HOST_ID })),
+      ...(state.mode === 'guest' ? { error: null } : {}),
       canStart: state.mode === 'host' && snapshot.lobby.players.some(p => p.id !== PEER_HOST_ID && !p.isBot && p.connected) });
     setState({ view: null, lobby: null });
   } else {
     if (snapshot.view.you !== playerId) return;
-    update({ phase: 'playing', error: null, players: snapshot.view.players.map(p => ({ ...p, isHost: p.id === PEER_HOST_ID })) });
+    update({ phase: 'playing', offerCode: '', answerCode: '', error: null, players: snapshot.view.players.map(p => ({ ...p, isHost: p.id === PEER_HOST_ID })) });
     receivePeerView(snapshot.view, sessionId);
   }
 }
@@ -78,7 +80,13 @@ function sendTo(playerId: string, message: PeerMessage) {
     // Disconnecting publishes a new snapshot. Mark the failing channel first so
     // that publication cannot recursively retry the same broken send forever.
     failedSends.add(playerId);
-    authority?.setConnected(playerId, false);
+    if (authority?.getPhase() === 'lobby') {
+      admitted.delete(playerId);
+      links.delete(playerId);
+      authority.removePlayer(playerId);
+      connection.close();
+    }
+    else authority?.setConnected(playerId, false);
   }
 }
 function deliver(playerId: string, snapshot: PeerSnapshot) {
@@ -93,6 +101,7 @@ function hostMessage(playerId: string, message: PeerMessage) {
       companyName: typeof message.companyName === 'string' ? message.companyName : undefined,
       sectorId: typeof message.sectorId === 'string' ? message.sectorId as SectorId : undefined });
     if (result.ok) admitted.add(playerId);
+    if (invitation?.peerId === playerId) update({ offerCode: '' });
     sendTo(playerId, { type: 'join-result', result });
     if (result.ok) authority.publish();
     return;
@@ -104,6 +113,8 @@ function hostMessage(playerId: string, message: PeerMessage) {
       && Number.isInteger(message.turn)) result = authority.applyAction(playerId, message.action as Action, message.turn as number);
     else if (message.type === 'ready' && typeof message.ready === 'boolean' && Number.isInteger(message.turn))
       result = authority.ready(playerId, message.ready, message.turn as number);
+    else if (message.type === 'counter' && typeof message.offerId === 'string' && typeof message.price === 'number' && Number.isInteger(message.turn))
+      result = authority.counterOffer(playerId, message.offerId, message.price, message.turn as number);
   } catch { /* Invalid peer input must not stop the host. */ }
   sendTo(playerId, { type: 'result', requestId: message.requestId, result });
 }
@@ -121,11 +132,11 @@ function guestMessage(message: PeerMessage, sessionId: string, playerId: string)
     }
   } else if (message.type === 'join-result') {
     const result = message.result as ActionResult | undefined;
-    if (result && !result.ok) update({ error: result.message, phase: 'disconnected', busy: false });
+    if (result && !result.ok) update({ error: result.message, phase: 'identifying', busy: false });
   }
 }
 function askHost(message: PeerMessage): Promise<ActionResult> {
-  if (!guest || guest.state !== 'open') return Promise.resolve({ ok: false, message: words().offline });
+  if (!guest || guest.state !== 'open' || state.phase !== 'playing') return Promise.resolve({ ok: false, message: words().offline });
   const requestId = `r-${++requestSequence}`;
   return new Promise(resolve => {
     const timer = setTimeout(() => { pending.delete(requestId); resolve({ ok: false, message: words().timeout }); }, 15000);
@@ -134,7 +145,14 @@ function askHost(message: PeerMessage): Promise<ActionResult> {
     catch { clearTimeout(timer); pending.delete(requestId); resolve({ ok: false, message: words().offline }); }
   });
 }
+export async function counterPeerOffer(offerId: string, price: number, turn: number): Promise<ActionResult> {
+  return state.mode === 'host'
+    ? authority?.counterOffer(PEER_HOST_ID, offerId, price, turn) ?? { ok: false, message: words().offline }
+    : askHost({ type: 'counter', offerId, price, turn });
+}
 function bindBackend() {
+  // Closing a tab should notify the other side without waiting for ICE to time out.
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', leavePeerGame);
   installPeerBackend({
     action: (action, turn) => state.mode === 'host'
       ? authority?.applyAction(PEER_HOST_ID, action, turn!) ?? { ok: false, message: words().offline }
@@ -173,32 +191,51 @@ export async function createPeerInvite(): Promise<void> {
       onState: status => {
         if (ticket !== generation || shuttingDown) return;
         if (status === 'open' && admitted.has(peerId)) { failedSends.delete(peerId); authority?.setConnected(peerId, true); }
+        else if (status === 'opening' && admitted.has(peerId)) {
+          // A closed tab may only fire ICE "disconnected" for the first two minutes.
+          // Free a lobby seat now, but let a running game recover from temporary network loss.
+          if (authority?.getPhase() === 'lobby') links.get(peerId)?.close();
+          else authority?.setConnected(peerId, false);
+        }
         else if (status === 'closed' || status === 'failed') {
-          if (admitted.has(peerId)) authority?.setConnected(peerId, false);
-          else update({ error: words().failed, busy: false });
+          if (admitted.delete(peerId)) {
+            // Before kickoff release the seat. During play keep the company and the player's history.
+            authority?.removePlayer(peerId);
+          } else if (links.has(peerId)) update({ error: words().failed, busy: false });
+          links.delete(peerId);
+          failedSends.delete(peerId);
+          if (invitation?.peerId === peerId) { invitation = null; update({ offerCode: '' }); }
         }
       }, onError: error => { if (ticket === generation) update({ error: peerErrorMessage(error, getState().lang), busy: false }); },
     });
     if (ticket !== generation) { result.connection.close(); return; }
     invitation = result.connection; links.set(peerId, result.connection);
     for (const message of earlyMessages) hostMessage(peerId, message);
-    update({ offerCode: result.code });
+    update({ offerCode: admitted.has(peerId) ? '' : result.code });
   } finally { if (ticket === generation) update({ busy: false }); }
 }
 export async function acceptPeerAnswer(code: string): Promise<void> {
   if (!invitation) throw new Error(words().expired);
   update({ busy: true, error: null });
+  const ticket = generation;
   try { await invitation.acceptAnswer(code); }
-  finally { update({ busy: false }); }
+  catch (error) { throw new Error(peerErrorMessage(error, getState().lang)); }
+  finally { if (ticket === generation) update({ busy: false }); }
 }
-export async function joinPeerOffer(code: string, playerName: string): Promise<void> {
+export async function retryPeerIdentity(name: string, companyName: string, sectorId: SectorId): Promise<void> {
+  if (state.phase !== 'identifying' || !guest || guest.state !== 'open') throw new Error(words().offline);
+  guest.send({ type: 'join', name, companyName, sectorId });
+  update({ phase: 'connecting', error: null });
+}
+export async function joinPeerOffer(code: string, playerName: string, companyName?: string, sectorId?: SectorId): Promise<void> {
   clearLinks();
-  update({ ...initial, mode: 'guest', phase: 'connecting', busy: true });
+  // Keep the editable invitation in the tree until the browser has actually produced an answer.
+  update({ ...initial, busy: true });
   const ticket = generation;
   let sentJoin = false;
   const earlyMessages: PeerMessage[] = [];
   const sendJoin = () => {
-    if (!sentJoin && guest?.state === 'open') { sentJoin = true; guest.send({ type: 'join', name: playerName }); }
+    if (!sentJoin && guest?.state === 'open') { sentJoin = true; guest.send({ type: 'join', name: playerName, companyName, sectorId }); }
   };
   try {
     const result = await answerHostInvitation(code, {
@@ -209,15 +246,27 @@ export async function joinPeerOffer(code: string, playerName: string): Promise<v
       },
       onState: status => {
         if (ticket !== generation || shuttingDown) return;
-        if (status === 'open') sendJoin();
+        if (status === 'open') {
+          if (state.phase === 'reconnecting') update({ phase: 'playing', error: null });
+          sendJoin();
+        }
+        else if (status === 'opening' && state.phase === 'playing') {
+          failPending();
+          update({ phase: 'reconnecting' });
+        }
         else if (status === 'closed' || status === 'failed') { failPending(); update({ phase: 'disconnected', error: words().offline, busy: false }); }
       }, onError: error => { if (ticket === generation) update({ error: peerErrorMessage(error, getState().lang), busy: false }); },
     });
     if (ticket !== generation) { result.connection.close(); return; }
     guest = result.connection; bindBackend();
+    update({ mode: 'guest', phase: 'connecting', error: null });
     for (const message of earlyMessages) guestMessage(message, guest.sessionId, guest.peerId);
     update({ answerCode: result.code, busy: false }); sendJoin();
-  } catch (error) { if (ticket === generation) update({ error: peerErrorMessage(error, getState().lang), busy: false, phase: 'disconnected' }); throw error; }
+  } catch (error) {
+    if (ticket !== generation) return;
+    clearLinks(); installPeerBackend(null); update(initial);
+    throw new Error(peerErrorMessage(error, getState().lang));
+  }
 }
 export async function startPeerGame(): Promise<void> {
   if (!authority || !state.canStart) throw new Error(words().wait);

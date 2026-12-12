@@ -16,7 +16,11 @@ export function AudioBridge() {
   useEffect(() => {
     // Seuls un clic, une touche ou la fin d'un toucher autorisent le son (règle des navigateurs). On écoute chaque geste,
     // en capture (avant qu'un composant n'arrête l'événement) : le lecteur relance ce qui aurait été bloqué.
-    const unlock = () => director.unlock();
+    const unlock = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.sound')) return;
+      if (event instanceof KeyboardEvent && ['Tab', 'Shift', 'Escape'].includes(event.key)) return;
+      director.unlock();
+    };
     const events = ['click', 'keydown', 'touchend'] as const;
     for (const e of events) window.addEventListener(e, unlock, { capture: true, passive: true });
     return () => {

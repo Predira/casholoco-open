@@ -387,7 +387,7 @@ function buyShares(state: GameState, actorId: Id | null, a: A<'buyShares'>): Act
   let msg = T.bought(n, c.ticker, q.total, q.avg, c.name, holdingOf(c, player.id) / c.sharesOutstanding);
   if (change && change.hostile && change.newControllerId === player.id) msg += T.boughtControl(c.name);
   if (insider) msg += insiderPurchase(state, player, c, n, beforeS);
-  return success(state, 'buyShares', msg);
+  return { ...success(state, 'buyShares', msg), cashChange: -q.total };
 }
 
 /**
@@ -446,7 +446,7 @@ function sellShares(state: GameState, actorId: Id | null, a: A<'sellShares'>): A
     const ex = (c.turnFlags.exControllers ??= []);
     if (!ex.includes(player.id)) ex.push(player.id);
   }
-  return success(state, 'sellShares', msg);
+  return { ...success(state, 'sellShares', msg), cashChange: q.total };
 }
 
 function takePersonalLoan(state: GameState, actorId: Id | null, a: A<'takePersonalLoan'>): ActionResult {
@@ -1400,13 +1400,15 @@ function buyCommodity(state: GameState, actorId: Id | null, a: A<'buyCommodity'>
   const def = COMMODITIES[a.commodityId];
   const cname = getContent(langOf(state)).commodities[a.commodityId].name;
   if (n > def.liquidity) return refuse(state, T.marketDepth(cname, def.liquidity));
+  if ((a.expectedPrice !== undefined && a.expectedPrice !== state.commodities[a.commodityId].price)
+    || (a.expectedCash !== undefined && a.expectedCash !== c.cash)) return refuse(state, T.commodityRequote, false);
   const q = commodityBuyQuote(state, a.commodityId, n);
   if (q.total > c.cash + EPS) return refuse(state, T.commodityCash(n, cname, q.total));
   mutating();
   c.cash -= q.total;
   addInventory(c, a.commodityId, n, q.avg);
   state.commodities[a.commodityId].price = q.newPrice;
-  return success(state, 'buyCommodity', T.commodityBought(n, cname, q.total, q.avg, q.newPrice));
+  return { ...success(state, 'buyCommodity', T.commodityBought(n, cname, q.total, q.avg, q.newPrice)), cashChange: -q.total };
 }
 
 function sellCommodity(state: GameState, actorId: Id | null, a: A<'sellCommodity'>): ActionResult {
@@ -1426,7 +1428,7 @@ function sellCommodity(state: GameState, actorId: Id | null, a: A<'sellCommodity
   removeInventory(c, a.commodityId, n);
   c.cash += q.total;
   state.commodities[a.commodityId].price = q.newPrice;
-  return success(state, 'sellCommodity', T.commoditySold(n, cname, q.total, q.avg, q.newPrice));
+  return { ...success(state, 'sellCommodity', T.commoditySold(n, cname, q.total, q.avg, q.newPrice)), cashChange: q.total };
 }
 
 // ---------------------------------------------------------------------------
@@ -1539,7 +1541,7 @@ function ceoBonus(state: GameState, actorId: Id | null, a: A<'ceoBonus'>): Actio
       event: { type: 'ceoBonus', actorId: player.id, amount },
     });
   }
-  return success(state, 'ceoBonus', T.bonusPaid(amount, c.name, isSpatialMap(state.config) ? actualScandalUp : scandalUp));
+  return { ...success(state, 'ceoBonus', T.bonusPaid(amount, c.name, isSpatialMap(state.config) ? actualScandalUp : scandalUp)), cashChange: amount };
 }
 
 function buyback(state: GameState, actorId: Id | null, a: A<'buyback'>): ActionResult {

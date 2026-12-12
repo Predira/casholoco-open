@@ -94,7 +94,7 @@ describe.each(['fr', 'en'] as const)('matières — %s', (lang) => {
     expect(oilCard).toContain('<strong>1 lot</strong>');
     expect(oilCard).not.toContain(messages(lang).commodities.belowOneLot);
     const sellForm = oilCard.split('<form class="amount-form">')[2];
-    expect(sellForm).toContain(messages(lang).common.maxOf('1 lots'));
+    expect(sellForm).toContain(messages(lang).common.maxOf('1 lot'));
     expect(sellForm).not.toMatch(/<input[^>]*disabled/);
   });
 });

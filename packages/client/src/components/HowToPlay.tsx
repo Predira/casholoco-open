@@ -18,7 +18,7 @@ export function HowToPlay({ mapMode, onBoard }: { mapMode?: 'classic' | 'hex' | 
   const storeMapMode = useApp((s) => s.view?.config.mapMode ?? s.lobby?.config.mapMode);
   const hex = (mapMode ?? storeMapMode) === 'hex' || (mapMode ?? storeMapMode) === 'square';
   const uiLang = useUiLang();
-  const network = useApp(s => (s.view?.config.industryRules ?? s.lobby?.config.industryRules) === 'network');
+  const network = useApp(s => (s.view?.config.industryRules ?? s.lobby?.config.industryRules ?? (mapMode === 'hex' ? 'network' : undefined)) === 'network');
   return (
     <ul className="how-to-play">
       {t.help.lines(fmt.pct(EMERGENCY_PURCHASE_MARKUP - 1, 0)).map((line, i) => (

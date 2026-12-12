@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { cx } from '../../../util';
-import { MAP_SIDE_FOLDED_KEY, MAP_WHOLE_KEY, loadFlag, saveFlag } from '../../../storageFlags';
+import { MAP_SIDE_FOLDED_KEY, MAP_WHOLE_KEY, loadFlag, loadNumber, saveFlag } from '../../../storageFlags';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { MapZoomFrame, revealInZoomFrame, type MapZoomLabels } from './MapZoomFrame';
 import { loadMapZoom } from './mapZoom';
@@ -23,6 +23,7 @@ interface MapWorkspaceProps {
    * fenêtre. Sans objet avec `zoom`, qui la remplace.
    */
   wholeLabel?: string;
+  fitOnFirstVisit?: boolean;
   enlargeLabel?: string;
   toolbar?: ReactNode;
   /** One wrapping row (hex board, below 1200 px): the toolbar's items share a single flex line instead of stacked rows. */
@@ -147,7 +148,7 @@ export function stickyBarsHeight(): number {
 
 /** Shared desktop frame for the classic and hex maps; sheet drafts remain mounted when folded. */
 export function MapWorkspace({ selectedKey, selectionToken, preserveFormScroll = false, foldLabel, reopenLabel, wholeLabel, enlargeLabel, toolbar, inlineToolbar = false,
-  sidePanel, sidePanelLabel, sideFold, zoom, nativeZoom = false, sheet, boardHeader, children, className }: MapWorkspaceProps) {
+  sidePanel, sidePanelLabel, sideFold, zoom, nativeZoom = false, sheet, boardHeader, children, className, fitOnFirstVisit = false }: MapWorkspaceProps) {
   const workspace = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const foldButton = useRef<HTMLButtonElement>(null);
@@ -155,9 +156,8 @@ export function MapWorkspace({ selectedKey, selectionToken, preserveFormScroll =
   const sheetId = `map-sheet-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const sideId = `${sheetId}-side`;
   const [foldedSelection, setFoldedSelection] = useState<FoldedSelection | null>(null);
-  // Un pays plus haut que large (le plateau) devient étroit s'il doit tenir dans la hauteur : la pleine largeur est le
-  // défaut, « Voir tout le pays » l'ajuste à la fenêtre, et le choix est mémorisé.
-  const [whole, setWhole] = useState(() => loadFlag(MAP_WHOLE_KEY));
+  // La première ouverture de l'atlas cadre tout le pays. Un choix antérieur de pleine largeur reste valable.
+  const [whole, setWhole] = useState(() => fitOnFirstVisit ? loadNumber(MAP_WHOLE_KEY, 1) === 1 : loadFlag(MAP_WHOLE_KEY));
   const toggleWhole = () => {
     saveFlag(MAP_WHOLE_KEY, !whole);
     setWhole(!whole);
@@ -173,7 +173,8 @@ export function MapWorkspace({ selectedKey, selectionToken, preserveFormScroll =
   const reopen = () => setFoldedSelection(null);
   // The zoom replaces the size toggle (and a remembered « tout le pays » never constrains a zoomable board).
   const viewToggle = wholeLabel && enlargeLabel && !zoom
-    ? <button type="button" className="btn tiny ghost map-workspace-view-toggle" aria-pressed={whole} onClick={toggleWhole}>{whole ? enlargeLabel : wholeLabel}</button>
+    ? <button type="button" className="btn tiny ghost map-workspace-view-toggle" aria-pressed={whole} onClick={toggleWhole}
+      aria-label={whole ? `${enlargeLabel} · ${wholeLabel}` : undefined}>{whole ? enlargeLabel : wholeLabel}</button>
     : null;
   const wideEnoughForSide = useMediaQuery(MAP_SIDE_PANEL_QUERY);
   const side = Boolean(sidePanel) && wideEnoughForSide;
@@ -218,12 +219,13 @@ export function MapWorkspace({ selectedKey, selectionToken, preserveFormScroll =
     // off-screen cell). Intent forms scroll/focus in their own effects: run afterwards and respect their destination.
     const frame = window.requestAnimationFrame(() => {
       const root = workspace.current;
-      if (!root || !window.matchMedia('(min-width: 960px)').matches) return;
+      if (!root) return;
       const mark = column.current?.querySelector<SVGElement>('[data-map-selection="true"]');
       // Inside a zoomed frame, the frame scrolls to the mark (the page never needs to): before the intent check,
       // since a requested form's cell must be on screen too.
       const zoomFrame = zoom ? column.current?.querySelector<HTMLElement>('.map-zoom-frame') : null;
       if (mark && zoomFrame) revealInZoomFrame(zoomFrame, mark);
+      if (!window.matchMedia('(min-width: 960px)').matches) return;
       if (preserveFormScroll && focusedMapForm()) return;
       if (!mark) return;
       const bars = stickyBarsHeight();

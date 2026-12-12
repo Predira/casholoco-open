@@ -7,6 +7,7 @@ import {
   MAX_ACTIVE_PRODUCTS,
   SCANDAL_LEVEL_THRESHOLDS,
   STARTUP_SUBSIDY,
+  STARTUP_MIN_INVESTMENT,
   holdingPct,
   maxProductsOf,
   productCount,
@@ -15,7 +16,7 @@ import {
   scandalRisk,
 } from '../../rules';
 import { cx } from '../../util';
-import { useContent, useT } from '../../i18n';
+import { useContent, useT, useUiLang } from '../../i18n';
 import { useFmt } from '../../fmt';
 import type { TabId } from '../GameScreen';
 import type { MapIntent } from './mapIntent';
@@ -50,12 +51,14 @@ export function CompanyTab({ company, onSelect, goTo, openIssue, openMapFor, onM
   const { myCompanies, me, view } = useGame();
   const t = useT();
   const fmt = useFmt();
+  const fr = useUiLang() === 'fr';
   const [startup, setStartup] = useState(false);
   const losses = lastLosses(useTimeline());
   const lossTurn = losses[0]?.turn; // numéro : recentLoss et « Lire le N° » s'en servent toujours
   const [historyTurn, setHistoryTurn] = useState(() => losses[0]?.quarter ?? view.turn);
 
   if (!company) {
+    const held = view.companies.filter(c => c.status === 'active' && c.holdings[me.id] > 0);
     const ousted = me.stats.takeoversSuffered > 0;
     const soldOut = (view.self?.soldControlThisTurn?.length ?? 0) > 0;
     return (
@@ -66,6 +69,20 @@ export function CompanyTab({ company, onSelect, goTo, openIssue, openMapFor, onM
           <p>
             {ousted ? t.company.ousted : t.company.consultant} {t.company.twoOptions}
           </p>
+          <div className="comeback-options">
+            <section><h3>{fr ? 'Reprendre la direction' : 'Run a new business'}</h3>
+              <p>{fr ? 'Apport minimum' : 'Minimum investment'} · {fmt.money(STARTUP_MIN_INVESTMENT)}</p>
+              <p>{fr ? 'Aide à la création' : 'Startup subsidy'} · {fmt.money(view.self?.startupSubsidy ?? STARTUP_SUBSIDY)}</p>
+              <strong>{me.cash >= STARTUP_MIN_INVESTMENT ?
+                (fr ? 'Solde personnel après apport' : 'Personal cash after investment') + ' · ' + fmt.money(me.cash-STARTUP_MIN_INVESTMENT) :
+                (fr ? 'Apport manquant' : 'Shortfall') + ' · ' + fmt.money(STARTUP_MIN_INVESTMENT-me.cash)}</strong>
+            </section>
+            <section><h3>{fr ? 'Rester investisseur' : 'Stay an investor'}</h3>
+              <p>{fr ? 'Valeur de vos titres' : 'Your shares are worth'} · {fmt.money(me.portfolioValue)}</p>
+              {held.map(c => <div key={c.id}>{c.name} · {fmt.int(c.holdings[me.id])} {fr ? 'actions' : 'shares'}</div>)}
+              <strong>{fr ? 'Disponible sur votre compte' : 'Personal cash'} · {fmt.money(me.cash)}</strong>
+            </section>
+          </div>
           <div className="row wrap center">
             <button
               type="button"

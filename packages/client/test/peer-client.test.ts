@@ -63,6 +63,28 @@ async function hostWithGuest() {
 }
 
 describe('peer client using real host authority', () => {
+  it.each(['closed', 'opening'] as const)('frees a full lobby seat on %s while preserving six bots', async status => {
+    await startPeerHost({ ...setup, botCount: 6 });
+    await createPeerInvite();
+    const channel = harness.hostOptions!;
+    channel.onMessage({ type: 'join', name: '', companyName: 'Maison', sectorId: 'gadgets' });
+    expect(getPeerClientState().players).toHaveLength(8);
+    expect(getPeerClientState().players.at(-1)).toMatchObject({ name: 'Guest 1', companyName: 'Maison', sectorId: 'gadgets' });
+    channel.onState?.(status);
+    expect(getPeerClientState().players).toHaveLength(7);
+    expect(getPeerClientState().canStart).toBe(false);
+    await createPeerInvite();
+    harness.hostOptions!.onMessage({ type: 'join', name: '' });
+    expect(getPeerClientState().players).toHaveLength(8);
+    expect(getPeerClientState().canStart).toBe(true);
+  });
+
+  it('stays on the editable join form if preparing an answer fails', async () => {
+    harness.answer = async () => { throw new Error('incomplete'); };
+    await expect(joinPeerOffer('INCOMPLETE', 'Guest', 'Market', 'gadgets')).rejects.toThrow('incomplete');
+    expect(getPeerClientState()).toMatchObject({ mode: 'idle', phase: 'home', busy: false });
+  });
+
   it('binds every guest command and private snapshot to its channel rather than payload IDs', async () => {
     const connection = await hostWithGuest();
     const host = harness.views.at(-1)!;
@@ -154,6 +176,11 @@ describe('peer client using real host authority', () => {
     await harness.backend!.ready(true, 1);
     authority.ready('host', true, 1);
     expect(harness.views.at(-1)?.turn).toBe(2);
+    callbacks!.onState?.('opening');
+    expect(getPeerClientState().phase).toBe('reconnecting');
+    expect((await harness.backend!.action({ type: 'takePersonalLoan', amount: 1 }, 2)).ok).toBe(false);
+    callbacks!.onState?.('open');
+    expect(getPeerClientState().phase).toBe('playing');
     callbacks!.onState?.('closed');
     expect(getPeerClientState().phase).toBe('disconnected');
   });

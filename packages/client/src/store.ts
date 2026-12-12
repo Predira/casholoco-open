@@ -1,3 +1,4 @@
+import { emptyNotebook, type Notebook } from './notebook';
 import { useSyncExternalStore } from 'react';
 import type { Lang, LobbyView, PlayerView } from '@muchomoney/core';
 import type { Session } from './session';
@@ -22,6 +23,8 @@ export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnect
 export interface AppState {
   /** Fresh UI context for each opened solo session, including importing the same saved game. */
   soloVisit: number;
+  notebook: Notebook;
+  soloWork: 'start' | 'resume' | 'close' | null;
   connection: ConnectionStatus;
   /** Vrai dès la première connexion réussie (pour n'afficher « reconnexion… » qu'ensuite). */
   everConnected: boolean;
@@ -69,6 +72,8 @@ export interface AppState {
 
 let state: AppState = {
   soloVisit: 0,
+  notebook: emptyNotebook(),
+  soloWork: null,
   connection: 'idle',
   everConnected: false,
   session: null,

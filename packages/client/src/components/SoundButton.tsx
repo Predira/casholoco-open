@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { setAudioSettings, useAudioSettings } from '../audio/settings';
 import { useT } from '../i18n';
+import { director } from '../audio/director';
 import { cx } from '../util';
 
 /** Bouton son (à côté de FR | EN) : couper le son, régler la musique et les effets. Réglages propres au navigateur. */
@@ -54,7 +55,7 @@ export function SoundButton({ className }: { className?: string }) {
       {open && (
         <div className={cx('sound-panel', fromLeft && 'from-left')} role="group" aria-label={t.sound.title}>
           <label className="sound-toggle">
-            <input type="checkbox" checked={!s.muted} onChange={(e) => setAudioSettings({ muted: !e.target.checked })} />
+            <input type="checkbox" checked={!s.muted} onChange={(e) => { setAudioSettings({ muted: !e.target.checked }); if (e.target.checked) director.unlock(); }} />
             {t.sound.on}
           </label>
           <label className="sound-range">

@@ -8,21 +8,21 @@ import { useGame } from '../../../hooks/useGame';
 import { SignedMoney } from '../../../components/bits';
 import { nextBrand, nextQuality } from '../../../rules';
 import { cx } from '../../../util';
-import { useContent, useT } from '../../../i18n';
+import { useContent, useT, useUiLang } from '../../../i18n';
 import { Rich } from '../../../i18n/Rich';
 import { useFmt } from '../../../fmt';
 import {
   demandSegments,
-  productFlow,
   rankAmong,
   sectorProducts,
   shareCrowd,
   supplySegments,
   type FlowStatus,
 } from './model';
-import { PlotScene } from './PlotScene';
+import { Workshop } from './Workshop';
+import { workshopText } from './workshopText';
 import { Crowd, PictoIcon, PictoRow, PinIcon, Strip, type StripDot } from './Pictograms';
-import { useSceneProps } from './useSceneProps';
+import { useSceneProps, workshopLots } from './useSceneProps';
 import { productLocation } from '../productLocation';
 import { FreightDetails } from '../../../components/FreightDetails';
 import { currentProductFreight } from '../city/freight';
@@ -40,6 +40,7 @@ export function ProductPlot({ company, product, still, onSettings, onExpand, onM
   const { view, sectorsById, refPrice } = useGame();
   const t = useT();
   const fmt = useFmt();
+  const text = workshopText(useUiLang());
   const content = useContent();
   const sectorLabel = content.sectors[product.sectorId];
   const mapNames = content.mapNames;
@@ -50,16 +51,15 @@ export function ProductPlot({ company, product, still, onSettings, onExpand, onM
   const sector = sectorsById.get(sectorId);
   const def = SECTORS[sectorId];
   const isCrypto = sectorId === 'crypto';
-  const flow = productFlow(product);
+  const scene = useSceneProps(company, product);
+  const { flow } = scene.model;
   const ref = refPrice(sectorId);
   const marketing = priv?.marketing ?? 0;
   const rnd = priv?.rnd ?? 0;
   const status = t.factories.status[flow.status];
   const openDate = fmt.date(product.firstSalesTurn ?? view.turn + 1, view.config.startYear);
-  // La scène (modèle, bulles d'aide, nom) : la même que la miniature de la colonne de gauche du plateau.
-  const scene = useSceneProps(company, product);
 
-  const lots = (n: number) => fmt.lots(Math.round(n));
+  const lots = (n: number) => workshopLots(fmt, n);
 
   // Offre et demande sur la même échelle.
   const supply = supplySegments(flow);
@@ -108,15 +108,24 @@ export function ProductPlot({ company, product, still, onSettings, onExpand, onM
           <strong className="plot-name">
             <span aria-hidden>{def?.emoji ?? '📦'}</span> {product.name}
           </strong>
-          <div className="small muted">{sectorLabel?.name ?? sectorId}</div>
-          <div className="small muted">
+          <div className="small muted">{sectorLabel?.name ?? sectorId} · {' '}
             <PinIcon label={t.factories.zoneAria(zoneName)} /> {zoneName}
           </div>
         </div>
         <span className={cx('plot-status', STATUS_TONE[flow.status])}>{status}</span>
       </header>
 
-      <PlotScene {...scene} still={still} />
+      <div className="plot-actions">
+        <button type="button" className="btn primary" data-open-factory-settings onClick={onSettings}>
+          {t.factories.settings}
+        </button>
+        <button type="button" className="btn ghost" onClick={onExpand}>
+          {isCrypto ? t.product.expandServers : t.product.expand}
+        </button>
+        {onMap && <button type="button" className="btn ghost" onClick={onMap}>{t.factories.onMap}</button>}
+      </div>
+
+      <Workshop scene={scene} still={still} rnd={rnd} marketing={marketing} />
 
       <div className="plot-body">
         <div className="picto-block">
@@ -139,7 +148,7 @@ export function ProductPlot({ company, product, still, onSettings, onExpand, onM
               <div className="picto-head">
                 <span className="picto-label">{t.factories.demandLabel}</span>
                 <span className="small">
-                  <Rich text={t.factories.demand(lots(flow.demand), fmt.money(product.price))} />
+                  <Rich text={t.factories.demand(lots(flow.demand), scene.model.priceLabel)} />
                 </span>
               </div>
               <PictoRow segments={demand} shape="person" color={company.color} slots={slots} marker={marker} label={t.factories.demandLabel} />
@@ -168,58 +177,53 @@ export function ProductPlot({ company, product, still, onSettings, onExpand, onM
         )}
         {priv && <FreightDetails view={view} freight={currentProductFreight(view, company, product)} />}
         {product.lastSales > 0 && priv && <p className="small muted">{t.factories.lastQuarter(lots(product.lastSales), lots(priv.lastProduced))}</p>}
-
-        <div className="strips">
-          <div className="strips-title small muted">
-            {t.factories.strips} <span className="strips-hint">· {t.factories.stripsHint}</span>
-          </div>
-          <div className="strip-row">
-            <span className="strip-label">{t.factories.brand}</span>
-            <Strip dots={dots((p) => p.brand, fmt.num)} next={brandNext} label={t.factories.brand} />
-            <span className="strip-value small">
-              {t.factories.move(fmt.num(product.brand), fmt.num(brandNext))}
-              {rank(product.brand, (p) => p.brand)}
-            </span>
-          </div>
-          <div className="strip-row">
-            <span className="strip-label">{t.factories.quality}</span>
-            <Strip dots={dots((p) => p.quality, fmt.num)} next={qualityNext} label={t.factories.quality} />
-            <span className="strip-value small">
-              {t.factories.move(fmt.num(product.quality), fmt.num(qualityNext))}
-              {rank(product.quality, (p) => p.quality)}
-            </span>
-          </div>
-          <div className="strip-row">
-            <span className="strip-label">{t.factories.price}</span>
-            <Strip dots={dots((p) => p.price, fmt.money)} label={t.factories.price} />
-            <span className="strip-value small">{t.factories.priceRef(fmt.money(product.price), fmt.money(ref))}</span>
-          </div>
-        </div>
-
-        <div className="crowd-block">
-          {crowd.length > 0 ? (
-            <>
-              <div className="small">
-                {product.comingSoon ? t.factories.shareSoon : t.factories.share(fmt.pct(product.lastMarketShare, 0))}{' '}
-                <span className="muted">· {t.factories.shareUnit}</span>
-              </div>
-              <Crowd groups={crowd} label={t.factories.share(fmt.pct(product.lastMarketShare, 0))} />
-            </>
-          ) : (
-            <p className="small muted">{t.factories.noShareYet}</p>
-          )}
-        </div>
       </div>
 
-      <footer className="plot-actions">
-        <button type="button" className="btn primary" onClick={onSettings}>
-          {t.factories.settings}
-        </button>
-        <button type="button" className="btn ghost" onClick={onExpand}>
-          {isCrypto ? t.product.expandServers : t.product.expand}
-        </button>
-        {onMap && <button type="button" className="btn ghost" onClick={onMap}>{t.factories.onMap}</button>}
-      </footer>
+      <details className="plot-comparison">
+        <summary>{text.details}</summary>
+        <div className="plot-comparison-body">
+          <div className="strips">
+            <div className="strips-title small muted">
+              {t.factories.strips} <span className="strips-hint">· {t.factories.stripsHint}</span>
+            </div>
+            <div className="strip-row">
+              <span className="strip-label">{t.factories.brand}</span>
+              <Strip dots={dots((p) => p.brand, fmt.num)} next={brandNext} label={t.factories.brand} />
+              <span className="strip-value small">
+                {t.factories.move(fmt.num(product.brand), fmt.num(brandNext))}
+                {rank(product.brand, (p) => p.brand)}
+              </span>
+            </div>
+            <div className="strip-row">
+              <span className="strip-label">{t.factories.quality}</span>
+              <Strip dots={dots((p) => p.quality, fmt.num)} next={qualityNext} label={t.factories.quality} />
+              <span className="strip-value small">
+                {t.factories.move(fmt.num(product.quality), fmt.num(qualityNext))}
+                {rank(product.quality, (p) => p.quality)}
+              </span>
+            </div>
+            <div className="strip-row">
+              <span className="strip-label">{t.factories.price}</span>
+              <Strip dots={dots((p) => p.price, value => fmt.lotPrice(value, 2))} label={t.factories.price} />
+              <span className="strip-value small">{t.factories.priceRef(scene.model.priceLabel, fmt.lotPrice(ref, 2))}</span>
+            </div>
+          </div>
+
+          <div className="crowd-block">
+            {crowd.length > 0 ? (
+              <>
+                <div className="small">
+                  {product.comingSoon ? t.factories.shareSoon : t.factories.share(fmt.pct(product.lastMarketShare, 0))}{' '}
+                  <span className="muted">· {t.factories.shareUnit}</span>
+                </div>
+                <Crowd groups={crowd} label={t.factories.share(fmt.pct(product.lastMarketShare, 0))} />
+              </>
+            ) : (
+              <p className="small muted">{t.factories.noShareYet}</p>
+            )}
+          </div>
+        </div>
+      </details>
     </article>
   );
 }

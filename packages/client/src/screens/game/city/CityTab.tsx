@@ -9,6 +9,7 @@ import { MapView } from './MapView';
 import { Signs } from './Signs';
 import { useGame } from '../../../hooks/useGame';
 import { HexMapView } from './HexMapView';
+import './atlas.css';
 
 interface Props {
   company: CompanyView | null;
@@ -53,11 +54,12 @@ export function CityTab({ company, onSelect, goTo, selectedProductId, onSelectPr
   return (
     <div className="city-tab">
       {/* Sur le plateau, plus de panneaux : rang et menaces sont dans la barre du jeu, la piste dans la barre de la carte. */}
-      {!hex && <Signs company={company} onSelect={onSelect} goTo={goTo} onFactories={fromCity} frozen={frozen} openMapFor={openMapFor} />}
       {hex ? (
         <HexMapView key={key} company={company} onSelect={onSelect} goTo={goTo} selectedProductId={selectedProductId} onSelectProduct={onSelectProduct} onOpenFactory={onOpenFactory} intent={intent} cellRequest={cellRequest} frozen={frozen} onToggleStill={toggleStill} />
       ) : (
-        <MapView key={key} company={company} onSelect={onSelect} goTo={goTo} selectedProductId={selectedProductId} onSelectProduct={onSelectProduct} onOpenFactory={onOpenFactory} frozen={frozen} onToggleStill={toggleStill} intent={intent} />
+        <MapView key={key} company={company} onSelect={onSelect} goTo={goTo} selectedProductId={selectedProductId} onSelectProduct={onSelectProduct} onOpenFactory={onOpenFactory} frozen={frozen} onToggleStill={toggleStill} intent={intent}>
+          <Signs company={company} onSelect={onSelect} goTo={goTo} onFactories={fromCity} frozen={frozen} openMapFor={openMapFor} />
+        </MapView>
       )}
     </div>
   );

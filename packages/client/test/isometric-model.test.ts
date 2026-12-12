@@ -34,8 +34,8 @@ describe('isometric render model', () => {
     // Even malformed product-level grants must not bypass company-level permission.
     other.private = { ...product.private! };
     const model = buildIslandModel(view);
-    expect(model.factories.find(factory => factory.id === product.id)).toMatchObject({ companyId: own.id, extensionRatio: .5, pendingExtension: true, stockPallets: 3 });
-    expect(model.factories.find(factory => factory.id === other.id)).toMatchObject({ mine: false, extensionRatio: .8, pendingExtension: false, stockPallets: null });
+    expect(model.factories.find(factory => factory.id === product.id)).toMatchObject({ companyId: own.id, extensionRatio: .5, pendingExtension: true, pendingCapacity: 25, stockPallets: 3 });
+    expect(model.factories.find(factory => factory.id === other.id)).toMatchObject({ mine: false, extensionRatio: .8, pendingExtension: false, pendingCapacity: null, stockPallets: null });
     other.private!.pendingCapacity = 99_999; other.private!.stock = 99_999;
     expect(buildIslandModel(view)).toEqual(model);
   });

@@ -1,11 +1,13 @@
+import { SectorSeal } from '../../../components/SectorSeal';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { COMMODITY_IDS, SECTORS, hexPlaceLabel, boardCells, type CommodityId, type PlayerView } from '@muchomoney/core';
+import { COMMODITY_IDS, hexPlaceLabel, boardCells, type CommodityId, type PlayerView } from '@muchomoney/core';
 import { useContent, useRoomLang, useUiLang } from '../../../i18n';
 import { hexReadabilityMessages } from '../../../i18n/hexReadability';
 import { CommodityGlyph } from './MapSheets';
 import { hexReferenceHexId, hexReferenceKey, hexReferenceOptions, type HexReference, type HexSupplyReference } from './hexModel';
 import { isOwn } from './privacy';
 import { MAP_DRAG_END, MAP_DRAG_HIT, type MapDragHit } from './mapDragBridge';
+import { atlasText } from './atlasText';
 
 export const MAP_ACTIVITY_MIME = 'application/x-casholoco-map-activity';
 export type MapActivity = { kind: 'factory'; reference: HexReference }
@@ -45,7 +47,10 @@ interface Props {
 
 /** A placement tool is armed first; the board commits its profile and origin together. No modal or server action. */
 export function MapActivityPalette({ view, reference, supplyReference, pending, flowProductId, onPrepare, onCancel, onRecipient, onShowReference, onResetOrigin, onPlace, actions, singleClick = false }: Props) {
-  const text = hexReadabilityMessages(useUiLang());
+  const lang = useUiLang();
+  const text = hexReadabilityMessages(lang);
+  const ui = atlasText(lang);
+  const [expanded, setExpanded] = useState(false);
   const content = useContent();
   const roomLang = useRoomLang();
   const activities = mapActivities(view);
@@ -57,7 +62,7 @@ export function MapActivityPalette({ view, reference, supplyReference, pending, 
     if (activity.kind === 'supply') return <CommodityGlyph id={activity.commodityId} size={20} color="currentColor" />;
     const sectorId = activity.reference.kind === 'launch' ? activity.reference.sectorId
       : products.find(p => activity.reference.kind === 'product' && p.id === activity.reference.productId)?.sectorId;
-    return <span aria-hidden="true">{sectorId ? SECTORS[sectorId].emoji : '⚒'}</span>;
+    return <span aria-hidden="true">{sectorId ? <SectorSeal sector={sectorId} size={22} /> : '⚒'}</span>;
   };
   const active: MapActivity | null = supplyReference ? { kind: 'supply', ...supplyReference } : reference ? { kind: 'factory', reference } : null;
   const activeKey = active ? mapActivityKey(active) : '';
@@ -127,7 +132,12 @@ export function MapActivityPalette({ view, reference, supplyReference, pending, 
       onCancel();
     }
   }}>
-    <div className="hx-activity-main"><div className="hx-activity-groups">
+    <div className="hx-activity-main">
+      <button type="button" className="btn small ghost hx-activity-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <strong>{ui.activities} {expanded ? '−' : '+'}</strong>
+        {active && <span className="hx-activity-current"><span className="sr-only">{ui.active} · </span>{icon(active)} {name(active)}</span>}
+      </button>
+      <div className="hx-activity-groups">
       {groups.filter(group => group.activities.length).map(group => <div key={group.name} className="hx-activity-group" role="group" aria-label={group.name}>
         <span className="hx-activity-group-label">{group.name}</span>
         <div className="hx-activity-icons">{group.activities.map(activity => {

@@ -54,7 +54,7 @@ const newSessionId = (): string => `peer-${Date.now().toString(36)}-${randomSeed
 function normalize(input: SoloOptions): NormalOptions {
   const lang = input.lang === 'en' ? 'en' : 'fr';
   return {
-    name: clean(input.name, lang === 'en' ? 'You' : 'Vous'),
+    name: clean(input.name, lang === 'en' ? 'Host' : 'Hôte'),
     companyName: clean(input.companyName, 'Synergix'),
     sectorId: SECTOR_IDS.includes(input.sectorId!) ? input.sectorId! : 'energy_drinks',
     botCount: finite(input.botCount) ? Math.min(7, Math.max(0, Math.round(input.botCount))) : 0,
@@ -70,6 +70,7 @@ const text = {
     ok: 'D’accord.', unknown: 'Ce joueur n’appartient pas à la partie.', full: 'La partie compte déjà huit joueurs et bots.',
     started: 'La partie a déjà commencé.', name: 'Ce nom de PDG est déjà utilisé.', host: 'L’hôte doit rester dans la partie.',
     needPlayers: 'Ajoutez un invité ou un bot pour commencer.', disconnected: 'Ce joueur est déconnecté.',
+    offer: 'Cette offre a changé ou n’est plus disponible.',
     stale: 'Ce trimestre est déjà clôturé. Consultez la nouvelle situation avant de rejouer.',
     noGame: 'La partie n’a pas encore commencé.', finished: 'La partie est terminée.',
     internal: 'Le trimestre n’a pas pu être clôturé. La partie précédente est conservée.',
@@ -79,12 +80,37 @@ const text = {
     ok: 'Done.', unknown: 'This player is not in the game.', full: 'The game already has eight players and bots.',
     started: 'The game has already started.', name: 'That CEO name is already taken.', host: 'The host must stay in the game.',
     needPlayers: 'Add a guest or a bot to start.', disconnected: 'This player is disconnected.',
+    offer: 'This offer has changed or is no longer available.',
     stale: 'That quarter has already closed. Check the new situation before playing again.',
     noGame: 'The game has not started yet.', finished: 'The game has finished.',
     internal: 'The quarter could not close. The previous game state has been kept.',
     invalidSave: 'This multiplayer save is invalid. The current game has been kept.', bot: 'That bot is not available.',
   },
 } as const;
+
+/** Automatic names fill a gap even after several arrivals and departures. Explicit conflicts stay visible. */
+function guestName(players: LobbyPlayer[], lang: Lang): string {
+  const taken = new Set(players.map(player => player.name.toLocaleLowerCase(lang)));
+  const prefix = lang === 'en' ? 'Guest' : 'Invité';
+  let n = 1;
+  while (taken.has(`${prefix} ${n}`.toLocaleLowerCase(lang))) n++;
+  return `${prefix} ${n}`;
+}
+
+/** Resolve the actual controller at send time. Self-supply and deals with bots remain legal. */
+function absentParty(state: GameState, action: Action): boolean {
+  const absent = (id: string | null | undefined) => {
+    const party = id && Object.hasOwn(state.players, id) ? state.players[id] : undefined;
+    return !!party && !party.isBot && !party.connected;
+  };
+  switch (action.type) {
+    case 'offerShares': return absent(action.counterpartyId);
+    case 'offerContract': return absent(state.companies[action.sellerCompanyId]?.controllerId)
+      || absent(state.companies[action.buyerCompanyId]?.controllerId);
+    case 'proposeCartel': return absent(state.companies[action.targetCompanyId]?.controllerId);
+    default: return false;
+  }
+}
 
 /** Basic bounded JSON checks precede engine validation of imported host saves. */
 function boundedData(root: unknown): boolean {
@@ -263,7 +289,7 @@ export function createPeerAuthority(input: PeerAuthorityOptions = {}) {
       }
       if (state) return fail('started');
       if (players.length >= PEER_MAX_PLAYERS) return fail('full');
-      const name = clean(request.name, options.lang === 'en' ? `Guest ${players.length}` : `Invité ${players.length}`);
+      const name = clean(request.name, guestName(players, options.lang));
       if (players.some((p) => p.name.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) return fail('name');
       players.push({ id: request.id, name, companyName: clean(request.companyName, options.lang === 'en' ? `${name} & Co` : `${name} & Cie`),
         sectorId: SECTOR_IDS.includes(request.sectorId!) ? request.sectorId! : 'energy_drinks', isBot: false, connected: true,
@@ -347,8 +373,33 @@ export function createPeerAuthority(input: PeerAuthorityOptions = {}) {
     applyAction(playerId: string, action: Action, turn: number): ActionResult {
       const denied = ensureGamePlayer(playerId, turn);
       if (denied) return denied;
+      if (absentParty(state!, action)) return fail('disconnected');
       const result = coreApplyAction(state!, playerId, action);
       if (result.ok) publish();
+      return result;
+    },
+    /** The host reconstructs the terms from the pending offer. Commit both engine actions together. */
+    counterOffer(playerId: string, offerId: string, price: number, turn: number): ActionResult {
+      const denied = ensureGamePlayer(playerId, turn);
+      if (denied) return denied;
+      const offer = state!.offers?.find(o => o.id === offerId && o.toId === playerId && o.status === 'pending' && o.turn === turn);
+      if (!offer || offer.kind === 'cartel' || !finite(price) || price <= 0 || price === offer.price) return fail('offer');
+      if (!state!.players[offer.fromId]?.connected) return fail('disconnected');
+      const counter: Action = offer.kind === 'shares'
+        ? { type: 'offerShares', counterpartyId: offer.fromId, companyId: offer.companyId, shares: offer.shares,
+          side: offer.side === 'sell' ? 'buy' : 'sell', price }
+        : { type: 'offerContract', sellerCompanyId: offer.sellerCompanyId, buyerCompanyId: offer.buyerCompanyId,
+          commodityId: offer.commodityId, lots: offer.lots, turns: offer.turns, price };
+      if (counter.type === 'offerContract') {
+        // A takeover could otherwise turn a negotiation into an immediate intra-group contract.
+        const owners = [counter.sellerCompanyId, counter.buyerCompanyId].map(id => state!.companies[id]?.controllerId);
+        if (!owners.includes(playerId) || !owners.includes(offer.fromId)) return fail('offer');
+      }
+      const next = copy(state!);
+      const decline = coreApplyAction(next, playerId, { type: 'answerOffer', offerId, accept: false });
+      if (!decline.ok) return decline;
+      const result = coreApplyAction(next, playerId, counter);
+      if (result.ok) { state = next; publish(); }
       return result;
     },
     ready(playerId: string, ready: boolean, turn: number): ActionResult {

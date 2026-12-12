@@ -11,6 +11,63 @@ function joined() {
 }
 
 describe('peer host authority', () => {
+  it.each(['fr', 'en'] as const)('assigns unique automatic names across bots and vacant seats (%s)', lang => {
+    const table = createPeerAuthority({ ...options, name: lang === 'fr' ? 'Invité 1' : 'Guest 1', lang, botCount: 3 });
+    for (const id of ['one', 'two', 'three']) expect(table.joinPlayer({ id, name: '  ' }).ok).toBe(true);
+    table.removePlayer('two');
+    expect(table.joinPlayer({ id: 'four', name: '' }).ok).toBe(true);
+    const names = table.getLobby().players.map(p => p.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(table.joinPlayer({ id: 'five', name: names[0] }).ok).toBe(false);
+  });
+
+  it('refuses offers to an absent person even when supplied as a company', () => {
+    const table = joined();
+    table.setConnected('guest', false);
+    const view = table.getView('host')!;
+    const mine = view.companies.find(c => c.controllerId === 'host')!;
+    const theirs = view.companies.find(c => c.controllerId === 'guest')!;
+    const before = table.exportHostSave();
+    const actions: core.Action[] = [
+      { type: 'offerShares', counterpartyId: 'guest', companyId: mine.id, shares: 1, price: mine.sharePrice, side: 'sell' },
+      { type: 'offerContract', sellerCompanyId: mine.id, buyerCompanyId: theirs.id, commodityId: 'oil', price: 10, lots: 1, turns: 2 },
+      { type: 'offerContract', sellerCompanyId: theirs.id, buyerCompanyId: mine.id, commodityId: 'oil', price: 10, lots: 1, turns: 2 },
+      { type: 'proposeCartel', companyId: mine.id, targetCompanyId: theirs.id, sectorId: 'gadgets' },
+    ];
+    for (const action of actions) expect(table.applyAction('host', action, 1)).toMatchObject({ ok: false, message: 'This player is disconnected.' });
+    expect(table.exportHostSave()).toBe(before);
+  });
+
+  it('only exchanges a pending share offer for a valid counteroffer from the intended recipient', () => {
+    const table = joined();
+    const mine = table.getView('host')!.companies.find(c => c.controllerId === 'host')!;
+    const terms = { companyId: mine.id, shares: 25, price: mine.sharePrice };
+    expect(table.applyAction('host', { type: 'offerShares', counterpartyId: 'guest', ...terms, side: 'sell' }, 1).ok).toBe(true);
+    const id = table.getView('guest')!.self!.offers![0].id;
+    const before = table.exportHostSave();
+    expect(table.counterOffer('host', id, mine.sharePrice * .98, 1).ok).toBe(false);
+    expect(table.counterOffer('guest', id, mine.sharePrice * 100, 1).ok).toBe(false);
+    expect(table.counterOffer('guest', id, mine.sharePrice * .98, 2).ok).toBe(false);
+    expect(table.exportHostSave()).toBe(before);
+    expect(table.counterOffer('guest', id, mine.sharePrice * .98, 1).ok).toBe(true);
+    const offers = table.getView('host')!.self!.offers!;
+    expect(offers.find(o => o.id === id)?.status).toBe('declined');
+    expect(offers.find(o => o.id !== id)).toMatchObject({ ...terms, price: terms.price * .98, side: 'buy', status: 'pending', fromId: 'guest', toId: 'host' });
+    expect(table.counterOffer('guest', id, mine.sharePrice * .97, 1).ok).toBe(false);
+  });
+
+  it('keeps the supply direction and term fixed when countering a contract', () => {
+    const table = joined();
+    const view = table.getView('host')!;
+    const terms = { sellerCompanyId: view.companies.find(c => c.controllerId === 'host')!.id,
+      buyerCompanyId: view.companies.find(c => c.controllerId === 'guest')!.id,
+      commodityId: 'oil' as const, price: view.commodities.find(c => c.id === 'oil')!.price, lots: 2, turns: 2 };
+    expect(table.applyAction('host', { type: 'offerContract', ...terms }, 1).ok).toBe(true);
+    const id = table.getView('guest')!.self!.offers![0].id;
+    expect(table.counterOffer('guest', id, terms.price * .99, 1).ok).toBe(true);
+    expect(table.getView('host')!.self!.offers!.find(o => o.id !== id)).toMatchObject({ ...terms, price: terms.price * .99, status: 'pending', fromId: 'guest', toId: 'host' });
+  });
+
   it('shares a seed-free lobby and delivers individual views to the correct recipients', () => {
     const received: { id: string; snapshot: PeerSnapshot }[] = [];
     const authority = createPeerAuthority({ ...options, onSnapshot: (id, snapshot) => received.push({ id, snapshot }) });

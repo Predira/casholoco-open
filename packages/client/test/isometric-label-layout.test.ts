@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeIslandLabel, type LabelRect } from '../src/screens/game/city/isometric/labelLayout';
+import { placeIslandLabel, placeParcelLabel, type LabelRect } from '../src/screens/game/city/isometric/labelLayout';
 
 const anchor = { x: 120, y: 100 };
 const size = { width: 80, height: 24 };
@@ -10,6 +10,22 @@ const left = { x: 32, y: 88, ...size };
 const right = { x: 128, y: 88, ...size };
 const intersects = (a: LabelRect, b: LabelRect) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x)
   && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);
+
+describe('selection on a narrow island', () => {
+  it('keeps the name of the B13 factory on screen and off the ferry or a control', () => {
+    const lot = { x: 2, y: 82, width: 28, height: 25 };
+    const control = { x: 5, y: 45, width: 110, height: 26 };
+    const tag = placeParcelLabel(lot, size, viewport, [control])!;
+    expect(tag.x).toBeGreaterThanOrEqual(6);
+    expect(intersects(tag, lot)).toBe(false);
+    expect(intersects(tag, control)).toBe(false);
+    expect(tag.y).toBeGreaterThan(lot.y + lot.height);
+  });
+  it('hides offscreen parcel tags and tags without a free spot', () => {
+    expect(placeParcelLabel({ ...above, x: -120 }, size, viewport, [])).toBeNull();
+    expect(placeParcelLabel(above, size, viewport, [{ ...viewport, x: 0, y: 0 }])).toBeNull();
+  });
+});
 
 describe('island city label placement', () => {
   it('prefers above, then below, then the two sides without moving the anchor', () => {

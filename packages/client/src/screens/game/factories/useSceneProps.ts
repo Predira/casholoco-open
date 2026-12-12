@@ -5,7 +5,7 @@
 import { SECTORS, type CompanyView, type PlayerView, type ProductView, type SectorId } from '@muchomoney/core';
 import { useGame } from '../../../hooks/useGame';
 import { useT } from '../../../i18n';
-import { useFmt } from '../../../fmt';
+import { useFmt, type Fmt } from '../../../fmt';
 import { adSpots, billboardTier, labLevel, productFlow, researchers } from './model';
 import type { SceneModel, SceneTexts } from './PlotScene';
 
@@ -18,6 +18,11 @@ export interface SceneProps {
 /** Prix de référence du secteur, comme `useGame().refPrice` (lu ici dans la vue : la miniature ne dépend que d'elle). */
 export function refPrice(view: Pick<PlayerView, 'sectors'>, sectorId: SectorId): number {
   return view.sectors.find((s) => s.id === sectorId)?.refPrice ?? SECTORS[sectorId]?.refPrice ?? 100;
+}
+
+/** Les reliquats après péremption sont fractionnaires. Garder la même précision que les réglages. */
+export function workshopLots(fmt: Fmt, n: number): string {
+  return n > 0 && n < 0.005 ? '< ' + fmt.lots(0.01, 2) : fmt.num(n) + ' lots';
 }
 
 export function useSceneProps(company: CompanyView, product: ProductView): SceneProps {
@@ -41,16 +46,16 @@ export function useSceneProps(company: CompanyView, product: ProductView): Scene
     billboard: billboardTier(product.brand),
     spots: adSpots(marketing, sectorId),
     productName: product.name,
-    priceLabel: fmt.money(product.price),
+    priceLabel: fmt.lotPrice(product.price, Number.isInteger(product.price) ? 0 : 2),
     greenwashing: company.private?.modifiers.some((m) => m.kind === 'greenwashing' && m.turnsLeft > 0) ?? false,
   };
-  const lots = (n: number) => fmt.lots(Math.round(n));
+  const lots = (n: number) => workshopLots(fmt, n);
   const tips = {
     lab: t.factories.tips.lab(fmt.num(product.quality), fmt.money(rnd), team),
     factory: t.factories.tips.factory(lots(flow.capacity || flow.pending), lots(flow.planned)),
     crane: flow.pending > 0 ? t.factories.tips.crane(lots(flow.pending)) : undefined,
     stock: t.factories.tips.stock(lots(flow.stock), fmt.pct(flow.perishability, 0)),
-    shop: t.factories.tips.shop(fmt.money(product.price), fmt.money(refPrice(view, sectorId))),
+    shop: t.factories.tips.shop(model.priceLabel, fmt.lotPrice(refPrice(view, sectorId), 2)),
     billboard: t.factories.tips.billboard(fmt.num(product.brand), fmt.money(marketing)),
     walkers: flow.demand !== null ? t.factories.tips.walkers(lots(flow.demand), lots(flow.sales ?? 0)) : undefined,
   };

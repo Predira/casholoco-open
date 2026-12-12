@@ -14,9 +14,14 @@ import {
   type CommodityId,
   type CompanyView,
   type Offer,
+  type PlayerView,
   type SectorId,
 } from '@muchomoney/core';
 import { sendAction } from '../../api';
+import { IS_PEER } from '../../edition';
+import { counterPeerOffer } from '../../peer/client';
+import { peerMessages } from '../../peer/messages';
+import { useApp } from '../../store';
 import { Empty, Section } from '../../components/bits';
 import { Stepper, niceStep } from '../../components/Stepper';
 import { useGame } from '../../hooks/useGame';
@@ -31,9 +36,14 @@ import { uiDecisionCopy } from './uiDecisionCopy';
 
 type Kind = 'shares' | 'contract' | 'cartel';
 
+function isAbsent(view: PlayerView, id: string | null) {
+  return IS_PEER && view.players.some(p => p.id === id && !p.isBot && !p.connected);
+}
+
 export function DealsTab() {
   const { view } = useGame();
   const t = useT();
+  const peer = peerMessages(useUiLang());
   const self = view.self;
   if (!self) return <Empty>{t.deals.noCompany}</Empty>;
   const offers = self.offers ?? [];
@@ -84,6 +94,7 @@ export function DealsTab() {
           <span aria-hidden>🤝</span> {t.deals.title}
         </h2>
         <p className="small muted">{t.deals.intro}</p>
+        {IS_PEER && view.players.some(p => !p.isBot && !p.connected) && <p className="notice" role="status">{peer.connectedOnly}</p>}
       </header>
       {/* Le formulaire d'abord, sauf quand une offre reçue attend une réponse (la pastille de l'onglet y mène). */}
       {waiting > 0 ? (
@@ -123,8 +134,13 @@ function OfferItem({ offer: o }: { offer: Offer }) {
   const content = useContent();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [countering, setCountering] = useState(false);
+  const [counterPrice, setCounterPrice] = useState('');
+  const lang = useUiLang();
+  const peer = peerMessages(lang);
   const incoming = o.toId === view.you;
   const other = incoming ? o.fromId : o.toId;
+  const absent = isAbsent(view, other);
   const who = (id: string) => (id === view.you ? t.common.you : playerName(id));
   const company = (id: string) => companiesById.get(id)?.name ?? t.common.unknown;
   let line: string;
@@ -151,6 +167,16 @@ function OfferItem({ offer: o }: { offer: Offer }) {
       setBusy(false);
     }
   };
+  const price = parseNumber(counterPrice, lang);
+  const sendCounter = async () => {
+    if (!IS_PEER || busy || absent || o.kind === 'cartel' || !Number.isFinite(price) || price <= 0 || price === o.price) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const result = await counterPeerOffer(o.id, price, view.turn);
+      if (!result.ok) setFailure(result.message);
+    } finally { setBusy(false); }
+  };
   return (
     <li className={cx('offer', `offer-${o.status}`, o.kind === 'cartel' && 'offer-cartel')}>
       <div className="offer-head small">
@@ -160,6 +186,9 @@ function OfferItem({ offer: o }: { offer: Offer }) {
       </div>
       <p className="offer-line">{line}</p>
       {sub && <p className="small muted">{sub}</p>}
+      {!IS_PEER && !incoming && o.kind === 'shares' && o.status === 'declined' && o.turn === view.turn &&
+        <BotReply offer={o} />}
+      {o.status === 'pending' && absent && <p className="small warn">{peer.offline}</p>}
       {o.status === 'pending' && failure && <p id={`offer-${o.id}-error`} className="small warn" role="status">{failure}</p>}
       {o.status === 'pending' && (
         <div className="row wrap">
@@ -171,6 +200,8 @@ function OfferItem({ offer: o }: { offer: Offer }) {
               <button type="button" className="btn small ghost" disabled={busy} onClick={() => void act({ type: 'answerOffer', offerId: o.id, accept: false })}>
                 {t.deals.decline}
               </button>
+              {IS_PEER && !absent && o.kind !== 'cartel' && <button type="button" className="btn small ghost" disabled={busy}
+                aria-expanded={countering} onClick={() => { setCountering(!countering); setFailure(null); }}>{peer.counter}</button>}
             </>
           ) : (
             <button type="button" className="btn small ghost" disabled={busy} onClick={() => void act({ type: 'cancelOffer', offerId: o.id })}>
@@ -179,8 +210,73 @@ function OfferItem({ offer: o }: { offer: Offer }) {
           )}
         </div>
       )}
+      {IS_PEER && incoming && countering && !absent && o.status === 'pending' && o.kind !== 'cartel' && <div className="peer-counter">
+        <p className="small">{peer.counterHint}</p>
+        <DealField id={`counter-${o.id}`} label={peer.counterPrice} value={counterPrice} onChange={value => { setCounterPrice(value); setFailure(null); }} suffix={fmt.unit} />
+        {price > 0 && Number.isFinite(price) && <p className="small">{t.deals.total(fmt.money(price * (o.kind === 'shares' ? o.shares : o.lots * o.turns)))}</p>}
+        <button type="button" className="btn primary" disabled={busy || !Number.isFinite(price) || price <= 0 || price === o.price}
+          onClick={() => void sendCounter()}>{peer.sendCounter}</button>
+      </div>}
     </li>
   );
+}
+
+function BotReply({ offer }: { offer: Extract<Offer, { kind:'shares' }> }) {
+  const { view, me, companiesById } = useGame();
+  const fr = useUiLang() === 'fr';
+  const content = useContent();
+  const fmt = useFmt();
+  const notes = useApp(s => s.notebook);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [price, setPrice] = useState('');
+  const [error,setError] = useState('');
+  const rival = view.players.find(p => p.id === offer.toId);
+  const business = companiesById.get(offer.companyId);
+  if (!rival?.isBot || !business || business.status !== 'active') return null;
+  const previous = notes.replies.filter(r => r.rival === rival.id && !r.accepted && r.turn < view.turn).at(-1);
+  const profile = content.bots.find(b => b.id === rival.botPersonalityId);
+  const lang = fr ? 'fr' : 'en';
+  const refused = business.controllerId === rival.id;
+  const buying = offer.side === 'buy';
+  // A negotiating suggestion from public quotes only. Do not query or expose a bot's acceptance threshold.
+  const proposal = Math.min(business.sharePrice * (1 + BLOCK_PRICE_BAND),
+    Math.max(business.sharePrice * (1 - BLOCK_PRICE_BAND), buying ?
+      Math.max(offer.price * 1.05, business.sharePrice * 1.05) : Math.min(offer.price * .95, business.sharePrice * .95)));
+  const bid = parseNumber(price, lang);
+  const preview = shareBlockPreview(business, me.id, rival.id, offer.side, offer.shares, bid, me.cash);
+  const send = async () => {
+    if (busy || preview.issue || bid === offer.price) return;
+    setBusy(true);
+    try {
+      const result = await sendAction({ type:'offerShares', companyId:business.id, shares:offer.shares, price:bid,
+        side:offer.side, counterpartyId:rival.id });
+      if (result.ok) setOpen(false);
+      else setError(result.message);
+    } finally { setBusy(false); }
+  };
+  return <aside className="rival-reply">
+    {profile && <em>« {profile.tagline} »</em>}
+    {previous && <div>{fr ? 'Autre refus de ce PDG' : 'Earlier refusal by this CEO'} · {fmt.date(previous.turn,view.config.startYear)}</div>}
+    <p>{refused ? (fr ? 'Ce PDG ne négocie pas les titres de sa propre entreprise.' : 'This CEO does not trade their own company’s shares.') :
+      buying ? (fr ? 'Une prime sur le cours peut séduire le vendeur.' : 'A premium may persuade the seller.') :
+        (fr ? 'Essayez un prix plus bas ou proposez moins de titres. Le PDG doit garder une réserve.' : 'Try a lower price or fewer shares. The CEO needs a cash buffer.')}</p>
+    {!refused && <button className="btn tiny ghost" type="button" aria-expanded={open} onClick={() => {
+      setOpen(!open); setPrice(inputNumber(proposal,lang)); setError('');
+    }}>{fr ? 'Réviser mon offre' : 'Revise my offer'}</button>}
+    {open && !refused && <>
+      <DealField id={`reply-${offer.id}`} label={fr ? 'Nouveau prix par action' : 'New price per share'}
+        value={price} onChange={(v) => { setPrice(v); setError(''); }} suffix={fmt.unit} />
+      <p>{fmt.sharePrice(preview.minimum)} – {fmt.sharePrice(preview.maximum)} · {fmt.int(offer.shares)} {fr ? 'actions' : 'shares'}</p>
+      {preview.issue || bid === offer.price ?
+        <p>{fr ? 'Vérifiez votre prix, les titres disponibles et le solde de votre compte.' : 'Check your new price, available shares and cash.'}</p> :
+        <p>{fr ? 'En cas d’accord, échange immédiat' : 'If accepted, immediate trade'} · {fmt.signedMoney(buying ? -preview.total : preview.total,2)}</p>}
+      <button type="button" className="btn small primary" disabled={busy || !!preview.issue || bid === offer.price} onClick={() => void send()}>
+        {fr ? 'Envoyer cette offre' : 'Send this offer'}
+      </button>
+      {error && <div role="alert">{error}</div>}
+    </>}
+  </aside>;
 }
 
 function ProposeForms() {
@@ -285,6 +381,7 @@ function SharesForm() {
   const company = companies.find((c) => c.id === companyId) ?? companies[0];
   const others = view.players.filter((p) => p.id !== me.id);
   const counterparts = side === 'sell' || !company ? others : others.filter((p) => (company.holdings[p.id] ?? 0) > 0);
+  // Keep the intended recipient visible and disable sending if they leave mid-draft.
   const counterparty = counterparts.find((p) => p.id === counterpartyId) ?? counterparts[0];
   if (!company) return <p className="small muted">{t.deals.noCounterparty}</p>;
   const n = parseNumber(shares, uiLang);
@@ -292,7 +389,7 @@ function SharesForm() {
   const min = company.sharePrice * (1 - BLOCK_PRICE_BAND);
   const max = company.sharePrice * (1 + BLOCK_PRICE_BAND);
   const preview = shareBlockPreview(company, me.id, counterparty?.id, side, n, px, me.cash);
-  const valid = preview.issue === null;
+  const valid = preview.issue === null && !!counterparty && !isAbsent(view, counterparty.id);
   const draft = JSON.stringify([side, company.id, counterparty?.id, shares, price]);
   const localReason = preview.issue === 'price' ? copy.price(fmt.sharePrice(min), fmt.sharePrice(max))
     : preview.issue === 'holdings' ? copy.holdings(fmt.int(preview.available))
@@ -356,10 +453,11 @@ function SharesForm() {
         </div>
         <div className="field">
           <label htmlFor="deal-share-who">{t.deals.counterparty}</label>
-          <select id="deal-share-who" value={counterparty?.id ?? ''} onChange={(e) => setCounterpartyId(e.target.value)}>
+          <select id="deal-share-who" value={counterparty?.id ?? ''} onChange={(e) => setCounterpartyId(e.target.value)} disabled={!counterparty}>
+            {!counterparty && <option value="">{t.deals.noCounterparty}</option>}
             {counterparts.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+              <option key={p.id} value={p.id} disabled={isAbsent(view, p.id)}>
+                {p.name}{isAbsent(view, p.id) ? ` · ${peerMessages(uiLang).offline}` : ''}
               </option>
             ))}
           </select>
@@ -430,7 +528,7 @@ function ContractForm() {
   const nTurns = parseNumber(turns, uiLang);
   const px = price === '' ? suggested : parseNumber(price, uiLang);
   const valid =
-    Number.isInteger(nLots) && nLots > 0 && nLots <= CONTRACT_MAX_LOTS && Number.isInteger(nTurns) && nTurns > 0 && nTurns <= CONTRACT_MAX_TURNS && px >= min - 1e-9 && px <= max + 1e-9;
+    !isAbsent(view, partner.controllerId) && Number.isInteger(nLots) && nLots > 0 && nLots <= CONTRACT_MAX_LOTS && Number.isInteger(nTurns) && nTurns > 0 && nTurns <= CONTRACT_MAX_TURNS && px >= min - 1e-9 && px <= max + 1e-9;
   const submit = async () => {
     if (!valid) return;
     setBusy(true);
@@ -482,8 +580,9 @@ function ContractForm() {
             }}
           >
             {partners.map((c) => (
-              <option key={c.id} value={c.id}>
+              <option key={c.id} value={c.id} disabled={isAbsent(view, c.controllerId)}>
                 {c.emoji} {c.name}
+                {isAbsent(view, c.controllerId) ? ` · ${peerMessages(uiLang).offline}` : ''}
                 {c.controllerId === me.id ? ` (${t.common.you})` : ''}
               </option>
             ))}
@@ -537,6 +636,7 @@ function ContractForm() {
 function CartelForm() {
   const { view, me, myCompanies } = useGame();
   const t = useT();
+  const uiLang = useUiLang();
   const content = useContent();
   const [mineId, setMineId] = useState('');
   const [sectorId, setSectorId] = useState<SectorId | ''>('');
@@ -556,7 +656,7 @@ function CartelForm() {
     : [];
   const target = targets.find((c) => c.id === targetId) ?? targets[0];
   const submit = async () => {
-    if (!sector || !target) return;
+    if (!sector || !target || isAbsent(view, target.controllerId)) return;
     setBusy(true);
     try {
       await sendAction({ type: 'proposeCartel', companyId: mine.id, targetCompanyId: target.id, sectorId: sector });
@@ -591,17 +691,17 @@ function CartelForm() {
         </div>
         <div className="field">
           <label htmlFor="deal-e-target">{t.deals.target}</label>
-          <select id="deal-e-target" value={target?.id ?? ''} onChange={(e) => setTargetId(e.target.value)} disabled={targets.length === 0}>
+          <select id="deal-e-target" value={target?.id ?? ''} onChange={(e) => setTargetId(e.target.value)} disabled={!target}>
             {targets.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.emoji} {c.name}
+              <option key={c.id} value={c.id} disabled={isAbsent(view, c.controllerId)}>
+                {c.emoji} {c.name}{isAbsent(view, c.controllerId) ? ` · ${peerMessages(uiLang).offline}` : ''}
               </option>
             ))}
           </select>
         </div>
       </div>
-      {targets.length === 0 && <p className="small muted">{t.deals.noTarget}</p>}
-      <button type="button" className="btn danger" disabled={!target || busy} onClick={() => void submit()}>
+      {!target && <p className="small muted">{t.deals.noTarget}</p>}
+      <button type="button" className="btn danger" disabled={!target || isAbsent(view, target.controllerId) || busy} onClick={() => void submit()}>
         {t.deals.sendCartel}
       </button>
     </div>

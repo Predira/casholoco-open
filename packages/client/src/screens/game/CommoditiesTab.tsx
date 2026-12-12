@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CommodityId, CommodityView, CompanyView, SupplyContract } from '@muchomoney/core';
 import { COMMODITIES, COMMODITY_IDS, SECTORS, SECTOR_IDS } from '@muchomoney/core';
 import { sendAction } from '../../api';
+import { IS_PEER } from '../../edition';
 import { useGame } from '../../hooks/useGame';
 import { AmountForm } from '../../components/AmountForm';
 import { LineChart } from '../../components/LineChart';
@@ -24,6 +25,7 @@ import { useContent, useT, useUiLang } from '../../i18n';
 import { Rich } from '../../i18n/Rich';
 import { useFmt } from '../../fmt';
 import { closeIsShort, closeReserve, materialGaps, MaterialGapRow } from './CompanyMaterials';
+import { MaterialQuoteButton } from './MaterialQuoteButton';
 import { uiDecisionCopy } from './uiDecisionCopy';
 
 interface Props {
@@ -173,6 +175,7 @@ export function CommoditiesTab({ company, onSelect }: Props) {
               {gaps.map((gap) => <MaterialGapRow key={`${company.id}:${gap.commodityId}`} company={company} gap={gap} reserve={closeReserve(company)} />)}
             </ul>
           </div>}
+          <MaterialQuoteButton key={company.id} companyId={company.id} />
         </Section>
       )}
 
@@ -294,7 +297,8 @@ function CommodityCard({ commodity: c, company }: { commodity: CommodityView; co
                 );
               }}
               after={(n) => t.form.cashAfter(fmt.money(company.cash - commodityBuyCost(c.id, c.price, n)))}
-              onSubmit={(lots) => sendAction({ type: 'buyCommodity', companyId: company.id, commodityId: c.id, lots })}
+              onSubmit={(lots) => sendAction({ type: 'buyCommodity', companyId: company.id, commodityId: c.id, lots,
+                ...(IS_PEER ? { expectedPrice: c.price, expectedCash: company.cash } : {}) })}
             />
             <AmountForm
               label={t.trade.sell}

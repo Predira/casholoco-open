@@ -51,10 +51,10 @@ export function companyMatches(c: CompanyView, filter: CityFilter, you: string):
 // Joueurs : rang par valeur nette
 // ---------------------------------------------------------------------------
 
-/** Rang (1 = le plus riche) de chaque joueur, par valeur nette décroissante (à égalité : ordre du salon). */
+/** Rang (1 = le plus riche) de chaque joueur, par valeur nette décroissante (à égalité, identifiant comme au classement final). */
 export function netWorthRanks(players: PublicPlayer[]): Map<string, number> {
-  const sorted = players.map((p, i) => ({ p, i })).sort((a, b) => b.p.netWorth - a.p.netWorth || a.i - b.i);
-  return new Map(sorted.map(({ p }, i) => [p.id, i + 1]));
+  const sorted = [...players].sort((a, b) => b.netWorth - a.netWorth || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return new Map(sorted.map((p, i) => [p.id, i + 1]));
 }
 
 /** Variation de la valeur nette depuis la dernière clôture (null avant la première). */

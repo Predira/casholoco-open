@@ -5,7 +5,9 @@ import { useGame } from '../hooks/useGame';
 import { PlayerTag, Section, Swatch } from '../components/bits';
 import { NetWorthChart } from './game/RankingTab';
 import { cx } from '../util';
-import { useContent, useT } from '../i18n';
+import { Souvenir } from './end/Souvenir';
+import { preciseScore } from './game/ledger';
+import { useContent, useT, useUiLang } from '../i18n';
 import { useFmt } from '../fmt';
 import { FinalReports } from './FinalReports';
 import { Farewells } from './end/FarewellsBox';
@@ -30,6 +32,9 @@ export function EndScreen() {
 
   const winner = ranking[0] ? playersById.get(ranking[0].playerId) : undefined;
   const myRank = ranking.findIndex((r) => r.playerId === view.you) + 1;
+  const fr = useUiLang() === 'fr';
+  const score = (n: number) => preciseScore(n, ranking.map(row => row.netWorth), fmt);
+  const gap = ranking.length > 1 ? ranking[0].netWorth - ranking[1].netWorth : null;
   const podium = [ranking[1], ranking[0], ranking[2]];
 
   return (
@@ -47,8 +52,11 @@ export function EndScreen() {
 
       <section className="end-headline">
         <div className="kicker">{t.end.kicker}</div>
-        <h2 ref={headline} tabIndex={-1}>{winner ? t.end.winner(winner.name, fmt.money(ranking[0].netWorth)) : t.end.over}</h2>
+        <h2 ref={headline} tabIndex={-1}>{winner ? t.end.winner(winner.name, score(ranking[0].netWorth)) : t.end.over}</h2>
         <p className="italic">{myRank === 1 ? t.end.first : myRank > 0 ? t.end.rank(t.ordinal(myRank)) : t.end.noRank}</p>
+        {gap !== null && <p className="small">{gap === 0 ?
+          (fr ? 'Fortunes identiques. L’identifiant de joueur départage les ex æquo.' : 'Identical wealth. Player ID breaks the tie.') :
+          (fr ? 'Avance sur le deuxième' : 'Lead over second place') + ' · ' + fmt.money(gap, gap < .0005 ? 'exact' : 3)}</p>}
       </section>
 
       <div className="podium" aria-label={t.end.podium}>
@@ -61,7 +69,7 @@ export function EndScreen() {
               <div className="podium-name">
                 {p && <Swatch color={p.color} size={12} />} {p?.name ?? '?'}
               </div>
-              <div className="podium-worth">{fmt.money(r.netWorth)}</div>
+              <div className="podium-worth">{score(r.netWorth)}</div>
               <div className="podium-block" style={{ borderTopColor: p?.color }}>
                 {place === 1 ? '👑' : place}
               </div>
@@ -69,6 +77,8 @@ export function EndScreen() {
           );
         })}
       </div>
+
+      <Souvenir />
 
       <div className="two-cols">
         <Section title={t.end.finalRanking}>
@@ -81,7 +91,7 @@ export function EndScreen() {
                     <td className="rank">{i + 1}</td>
                     <td>{p ? <PlayerTag player={p} you={r.playerId === view.you} compact /> : r.playerId}</td>
                     <td className="num">
-                      <strong>{fmt.money(r.netWorth)}</strong>
+                      <strong>{score(r.netWorth)}</strong>
                     </td>
                   </tr>
                 );

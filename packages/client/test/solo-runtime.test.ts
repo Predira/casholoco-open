@@ -40,7 +40,10 @@ describe('solo game runtime', () => {
     expect(uninterrupted.applySoloAction(action, 1).ok).toBe(true);
     expect(uninterrupted.advanceSoloTurn(1).ok).toBe(true);
     const exactSave = uninterrupted.exportSoloSave();
-    const restored = createSoloRuntime(storage);
+    // Independent replicas: a live second tab must not be allowed to overwrite the first.
+    const replica = new MemoryStorage();
+    replica.setItem(SOLO_SAVE_KEY, exactSave!);
+    const restored = createSoloRuntime(replica);
     const view = restored.resumeSolo();
     expect(view?.turn).toBe(2);
     expect(restored.exportSoloSave()).toBe(exactSave);
@@ -186,5 +189,43 @@ describe('solo game runtime', () => {
     const networked = JSON.parse(runtime.exportSoloSave()!);
     networked.state.config.turnSeconds = 90;
     expect(runtime.importSoloSave(JSON.stringify(networked)).ok).toBe(false);
+  });
+});
+
+describe('shared solo slot', () => {
+  it('exports and leaves without touching newer progress, even within a quarter', () => {
+    const storage = new MemoryStorage();
+    const a = createSoloRuntime(storage), b = createSoloRuntime(storage);
+    a.startSolo({ seed: 41 });
+    b.resumeSolo();
+    const earlier = b.exportSoloSave();
+    expect(a.applySoloAction({ type: 'takePersonalLoan', amount: 10 }, 1).ok).toBe(true);
+    expect(b.applySoloAction({ type: 'takePersonalLoan', amount: 20 }, 1).ok).toBe(false);
+    expect(a.advanceSoloTurn(1).ok).toBe(true);
+    expect(b.advanceSoloTurn(1).ok).toBe(false);
+    expect(b.exportSoloSave()).toBe(earlier);
+    b.leaveSolo();
+    expect(b.peekSoloSave()?.turn).toBe(2);
+    expect(b.resumeSolo()).toEqual(a.getSoloView());
+    a.startSolo({ seed: 9 });
+    expect(b.soloConflict()).toBe(true);
+  });
+
+  it('previews cheaply and repeats the exact mixed cast and seed after transfer', () => {
+    const storage = new MemoryStorage();
+    const a = createSoloRuntime(storage);
+    const initial = a.startSolo({ seed: 7, mixed: true, botCount: 2, lineup: [3, 0], sectorId: 'gadgets' });
+    expect(initial.players.filter(p => p.isBot).map(p => p.botLevel)).toEqual(['normal', 'intern']);
+    a.connectTutorial(() => ({ room: a.getSoloSaveId(), guidedRoom: a.getSoloSaveId()!, completed: null, dismissed: false, seen: { journal: true } }));
+    const probe = vi.spyOn(core, 'resolveTurn');
+    const b = createSoloRuntime(storage);
+    try {
+      expect(b.peekSoloSave()?.turn).toBe(1);
+      expect(probe).not.toHaveBeenCalled();
+      expect(b.importSoloSave(a.exportSoloSave()!).ok).toBe(true);
+      expect(probe).toHaveBeenCalledOnce();
+      expect(b.restoredTutorial()?.seen.journal).toBe(true);
+      expect(b.startSolo(b.soloReplay()!)).toEqual(initial);
+    } finally { probe.mockRestore(); }
   });
 });

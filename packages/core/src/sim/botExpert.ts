@@ -1089,6 +1089,17 @@ export function optimiseBudgets(view: PlayerView, c: CompanyView, p: ProductView
   const weights = demand.map((_, k) => o.weight(view.turn + k) * projectedNetShare(c, k));
   const boost = o.boost(p.id);
   let best = { mkt: 0.015 * M, rnd: 0.01 * M, v: -Infinity };
+  // The 49 budget pairs share the same positions, market and installed capacity. Only brand and
+  // quality change. Keep the forecast local to this search so the next action always gets a fresh view.
+  const forecasts: Env[] = projections.map((projection, k) => ({
+    sid: p.sectorId, boost: boost * factoryWeight(c, p, k), D: demand[k],
+    w: positions[k].w, pi: positions[k].pi, A: others[k], ...marketPrices[k],
+    q: p.quality, b: p.brand, rep: c.reputation, green: k === 0 ? o.green : 1,
+    uc: projection.unitCost, cap: k === 0 ? installedCapacity : paidCapacity,
+    stock: k === 0 ? (p.private?.stock ?? 0) : 0,
+    perishMultiplier: projection.perishabilityMultiplier, demandMultiplier: projection.demandMultiplier,
+    priceMultiplier: projection.priceMultiplier,
+  }));
   const levels = BUDGET_STEPS.map((x) => x * P.budgetMax);
   for (const lm of levels) {
     for (const lr of levels) {
@@ -1109,25 +1120,9 @@ export function optimiseBudgets(view: PlayerView, c: CompanyView, p: ProductView
           total -= weights[k] * (m + r);
           continue;
         }
-        const env: Env = {
-          sid: p.sectorId,
-          boost: boost * factoryWeight(c, p, k),
-          D: demand[k],
-          w: positions[k].w,
-          pi: positions[k].pi,
-          A: others[k],
-          ...marketPrices[k],
-          q,
-          b,
-          rep: c.reputation,
-          green: k === 0 ? o.green : 1,
-          uc: projection.unitCost,
-          cap: k === 0 ? installedCapacity : paidCapacity,
-          stock: k === 0 ? (p.private?.stock ?? 0) : 0,
-          perishMultiplier: projection.perishabilityMultiplier,
-          demandMultiplier: projection.demandMultiplier,
-          priceMultiplier: projection.priceMultiplier,
-        };
+        const env = forecasts[k];
+        env.q = q;
+        env.b = b;
         total += weights[k] * (bestPrice(env).gross - m - r);
       }
       if (total > best.v) best = { mkt, rnd, v: total };

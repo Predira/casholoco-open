@@ -53,7 +53,7 @@ function assertBoard(state: GameState): void {
 
 describe('hex board bots', () => {
   for (const botLevel of ['normal', 'expert'] as const) {
-    it(botLevel + ': three complete short games preserve finite numbers and exclusive occupancy', () => {
+    it(botLevel + ': three complete short games preserve finite numbers and exclusive occupancy', async () => {
       const launches: { provided?: string; knownFree: boolean; affordable: boolean; bid?: number; fallback?: string; created: number; project: boolean; ok: boolean }[] = [];
       const realAction = actions.runAction;
       vi.spyOn(actions, 'runAction').mockImplementation((state, who, action) => {
@@ -72,6 +72,8 @@ describe('hex board bots', () => {
         return result;
       });
       for (const seed of [1, 2, 3]) {
+        // Let Vitest deliver pending worker updates between CPU-bound games.
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
         const state = createGame({ ...config(seed, 8), mapMode: 'hex', botLevel }, bots(4 + seed % 3));
         assertBoard(state);
         while (state.phase === 'playing') {
@@ -340,7 +342,7 @@ describe('hex board bots', () => {
   });
 
   for (const botLevel of ['normal', 'expert'] as const) {
-    it(botLevel + ': pinned games never relocate and bid launches on the nearest available capital cell', () => {
+    it(botLevel + ': pinned games never relocate and bid launches on the nearest available capital cell', async () => {
       setBotZoneMode('capital');
       const launches: { kind: string; hexId?: string; bid?: number; zoneId?: string; expected?: string; actual: (string | undefined)[]; ok: boolean }[] = [];
       let moves = 0;
@@ -361,6 +363,8 @@ describe('hex board bots', () => {
         return result;
       });
       for (const seed of [1, 2, 3, ...(botLevel === 'normal' ? [4] : [])]) {
+        // Let Vitest deliver pending worker updates between CPU-bound games.
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
         // Retain the ordinary crowded games and add a real funded opportunity
         // so nearest-capital launch assertions cannot pass without a launch.
         const launchWitness = seed === 4;

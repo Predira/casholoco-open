@@ -177,6 +177,38 @@ function render(view: PlayerView, lang: Lang): string {
 const escaped = (text: string) => renderToStaticMarkup(createElement(Fragment, null, text));
 
 describe.each(['fr', 'en'] as const)('onglet Mes usines (%s)', (lang) => {
+  it('sépare les clients servis et perdus même quand la demande tient sur un seul pictogramme', () => {
+    expect(sceneWalkers(productFlow(product({}, { production: 4, stock: 0 }, 6)))).toEqual({ served: 1, unserved: 1 });
+  });
+
+  it('illustre les cinq secteurs, leur fret, les paliers et la précision des décisions', () => {
+    const { game } = fixture(lang);
+    const view = getPlayerView(game, 'human');
+    const p = view.companies.find(c => c.private)!.products[0];
+    const fmt = fmtFor(lang);
+    p.price = 120.15;
+    p.private!.stock = 4.25;
+    for (const def of Object.values(SECTORS)) {
+      p.sectorId = def.id;
+      p.capacity = def.startingCapacity;
+      const html = render(view, lang);
+      expect(html).toContain(`data-sector="${def.id}"`);
+      expect(html).toContain('data-stage="2"');
+      expect(html).toContain(escaped(fmt.lotPrice(p.price, 2)));
+      expect(html).toContain(escaped(fmt.lots(4.25, 2)));
+      expect(html.match(/data-station=/g)).toHaveLength(6);
+      expect(html).toContain(def.intangible ? 'data-route="digital"' : 'data-route="truck"');
+      expect(html).not.toContain(def.intangible ? 'data-route="truck"' : 'data-route="digital"');
+    }
+    p.capacity *= 4;
+    p.private!.production = 0;
+    p.private!.stock = 0;
+    const idle = render(view, lang);
+    expect(idle).toContain('data-stage="8"');
+    expect(idle).toContain('class="scene-closed"');
+    expect(idle).not.toContain('data-route=');
+  });
+
   it('dessine une usine par produit, une seule carte pour les emplacements libres et le chantier d’un lancement', () => {
     const { game, company } = fixture(lang);
     const t = messages(lang);

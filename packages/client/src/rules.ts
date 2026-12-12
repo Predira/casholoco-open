@@ -493,3 +493,15 @@ export function mergeRivalTakeover(absorber: CompanyView, target: CompanyView, p
   const p = projectMerge(absorber, target);
   return rivalAboveControl(p.holdings, p.shares, playerId);
 }
+
+/** Immediate mark to market, before sentiment, reputation and the next close. */
+export function bonusImpact(c: CompanyView, playerId: string, amount: number) {
+  const count = Math.max(1,c.sharesOutstanding);
+  const old = c.sharePrice;
+  const price = Math.max(PRICE_FLOOR,old-amount/count);
+  const portfolio = (price-old)*(c.holdings[playerId] ?? 0);
+  const flags = c.private?.turnFlags;
+  const base = Math.max(1,c.cash + (flags?.bonusTaken ?? 0) - (flags?.borrowed ?? 0));
+  return { price, portfolio, gain:amount+portfolio, cash:c.cash-amount,
+    scandal:amount/(base*CEO_BONUS_TRANCHE_PCT)*CEO_BONUS_SCANDAL_PER_TRANCHE*(c.scandalMultiplier ?? 1) };
+}

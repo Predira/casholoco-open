@@ -13,12 +13,20 @@ import { PeerControls } from './peer/PeerControls';
 
 export function App() {
   const view = useApp((s) => s.view);
+  const work = useApp(s => s.soloWork);
+  const fr = useApp(s => s.lang) === 'fr';
   const visit = useApp((s) => s.soloVisit);
 
+  const screen = view?.phase === 'finished' ? <EndScreen /> : <GameScreen />;
   return (
     <>
       <AudioBridge />
-      {view ? <GameProvider key={visit} view={view}>{IS_PEER ? <PeerControls /> : <SoloControls />}{view.phase === 'finished' ? <EndScreen /> : <GameScreen />}</GameProvider> : IS_PEER ? <PeerHome /> : <SoloHome />}
+      <div className="game-shell" inert={!!work} aria-busy={!!work}>
+      {view ? <GameProvider key={visit} view={view}>{IS_PEER ? <PeerControls>{screen}</PeerControls> : <><SoloControls />{screen}</>}</GameProvider> : IS_PEER ? <PeerHome /> : <SoloHome />}
+      </div>
+      {work && <div role="status" className="work-veil"><strong>{work === 'close' ?
+        (fr ? 'Clôture des comptes…' : 'Closing the books…') : work === 'resume' ?
+          (fr ? 'Vérification de la partie…' : 'Checking the save…') : (fr ? 'Préparation du marché…' : 'Preparing the market…')}</strong></div>}
       <Toasts />
     </>
   );

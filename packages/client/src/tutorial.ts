@@ -224,9 +224,9 @@ export function tutorialSteps(view: TutorialView, s: TutorialState, room: string
       { id: 'launchIntro', tab: 'map', mark: 'launchIntro', needsCompany: true },
       { id: 'ready', tab: null },
     ];
-    // Le guide garde « Je suis prêt » à chaque trimestre : l'étape suit le statut du joueur.
+    // En Solo, la validation de T2 passe directement à T3 sans vue intermédiaire prête.
     return defs.map(({ id, tab, mark, needsCompany }) => ({ id, tab,
-      done: needsCompany && noCompany ? true : id === 'ready' ? ready : seen[mark!] === true,
+      done: needsCompany && noCompany ? true : id === 'ready' ? ready || (turn > 2 && !!seen.ready) : seen[mark!] === true,
       ...(needsCompany && noCompany ? { skipped: 'noCompany' as const } : {}),
     }));
   }

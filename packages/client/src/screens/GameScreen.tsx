@@ -130,7 +130,8 @@ function GameSession({ room }: { room: string }) {
         return;
       }
     }
-    document.querySelector<HTMLButtonElement>('.tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    const button = document.querySelector<HTMLButtonElement>('.tabs [role="tab"][aria-selected="true"]');
+    (button?.offsetWidth ? button : document.querySelector<HTMLButtonElement>('.desk-more'))?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, [tab, productFocusSeq, mapIntent, navigationSeq]);
 
@@ -164,9 +165,41 @@ function GameSession({ room }: { room: string }) {
   // quand le joueur les ouvre (changeTab, goTo), pas quand la clôture arrive sous un onglet ouvert.
   useEffect(() => {
     if (tab !== 'journal' || !readingCurrentIssue) return;
-    const timer = window.setTimeout(() => markTutorial('journal'), JOURNAL_READ_MS);
-    return () => window.clearTimeout(timer);
-  }, [tab, readingCurrentIssue, journalKey]);
+    if (quarterClose.isOpen || typeof document === 'undefined' || typeof IntersectionObserver === 'undefined') return;
+    const headline = document.querySelector('.une h2') ?? document.querySelector('.une .dropcap');
+    if (!headline) return;
+    let timer: number | undefined;
+    let visible = false;
+    const check = () => {
+      window.clearTimeout(timer);
+      if (visible && !document.hidden && !document.querySelector('[aria-modal="true"]')) {
+        timer = window.setTimeout(() => {
+          if (!document.hidden && !document.querySelector('[aria-modal="true"]')) markTutorial('journal');
+        }, JOURNAL_READ_MS);
+      }
+    };
+    const inset = document.querySelector('.game > .tabs')?.getBoundingClientRect().bottom ?? 0;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.6;
+      check();
+    }, { threshold: 0.6, rootMargin: `-${Math.max(0, inset)}px 0px 0px` });
+    observer.observe(headline);
+    // Dialogs are portals appended to body. Closing one need not change the intersection.
+    let blocked = !!document.querySelector('[aria-modal="true"]');
+    const dialogs = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+      const now = !!document.querySelector('[aria-modal="true"]');
+      if (blocked !== now) { blocked = now; check(); }
+    });
+    dialogs?.observe(document.body, { childList: true });
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+      observer.disconnect();
+      dialogs?.disconnect();
+    };
+  }, [tab, readingCurrentIssue, journalKey, quarterClose.isOpen, navigationSeq]);
 
   const selected = myCompanies.find((c) => c.id === companyId) ?? myCompanies[0] ?? null;
   /** Clic sur la barre d'onglets. */
@@ -229,6 +262,17 @@ function GameSession({ room }: { room: string }) {
   const openIssue = (turn: number) => {
     selectJournalTurn(turn);
     goTo('journal');
+  };
+  const readHeadline = () => {
+    openIssue(view.turn);
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const title = document.querySelector<HTMLElement>('.une h2');
+      if (title) {
+        title.tabIndex = -1;
+        title.scrollIntoView({ block: 'center' });
+        title.focus({ preventScroll: true });
+      }
+    }));
   };
   const selectRankingTurn = (turn: number | null) => {
     // Selecting the live quarter (including End or a journal link) resumes following future closes.
@@ -309,13 +353,13 @@ function GameSession({ room }: { room: string }) {
       <Tabs tabs={tabs} active={activePrimary} onChange={(next) => changeTab(next === 'company' ? companyView : next)} sticky
         ariaLabel={navigationText.primary} idPrefix="game-tab" panelId="game-panel" />
       <main className="page tab-page" id="game-panel" role="tabpanel" aria-labelledby={`game-tab-${activePrimary}`}>
-        <TutorialChecklist goTo={goTo} openMapFor={openMapFor} showBoardCell={showBoardCell} tab={tab} openQuarterClose={quarterClose.open} />
+        <TutorialChecklist readHeadline={readHeadline} goTo={goTo} openMapFor={openMapFor} showBoardCell={showBoardCell} tab={tab} openQuarterClose={quarterClose.open} />
         {inCompany && <div className="company-view-nav">
           <Tabs tabs={[{ id: 'company', label: navigationText.management }, { id: 'factories', label: navigationText.workshop }]}
             active={tab} onChange={changeTab} ariaLabel={navigationText.companyViews} idPrefix="company-view-tab" panelId="company-view-panel" />
           <span className="company-view-hint">{tab === 'company' ? navigationText.managementHint : navigationText.workshopHint}</span>
         </div>}
-        {tab === 'journal' && <JournalTab selectedTurn={journalTurn} onSelectTurn={selectJournalTurn} onTimeline={openTimeline}
+        {tab === 'journal' && <JournalTab openFactory={openFactory} goTo={goTo} selectedTurn={journalTurn} onSelectTurn={selectJournalTurn} onTimeline={openTimeline}
           openCompany={(id) => { selectCompany(id); goTo('company'); }} openStock={openStock} />}
         {inCompany && <section id="company-view-panel" role="tabpanel" aria-labelledby={`company-view-tab-${tab}`}>
         {tab === 'company' && (

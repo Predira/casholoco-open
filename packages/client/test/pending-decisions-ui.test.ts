@@ -337,6 +337,9 @@ it('opens by its keyboard-accessible button, closes on Escape and outside pointe
   const render = () => {
     hooks.cursor = 0;
     const tree = PendingDecisionsButton(cb) as ReactElement<{ children?: ReactNode; ref?: { current: unknown } }>;
+    // This harness models the parent. Render the descendants with fresh hook slots:
+    // pending rows can disappear between turns and a quote form has its own state.
+    hooks.values.length = hooks.cursor;
     tree.props.ref!.current = { contains: (target: unknown) => target === inside };
     buttons(tree)[0].props.ref!.current = { focus: focusTrigger };
     const region = (tree.props.children as ReactNode[]).find((child) => isValidElement<{ role?: string }>(child) && child.props.role === 'region');
@@ -357,6 +360,8 @@ it('opens by its keyboard-accessible button, closes on Escape and outside pointe
   expect(buttons(tree)[0].props['aria-expanded']).toBe(true);
   // Escape belongs to a dialog opened above the quarterly review.
   activeDialog = {};
+  fire('pointerdown', { target: {} }); tree = render();
+  expect(buttons(tree)[0].props['aria-expanded']).toBe(true);
   fire('keydown', { key: 'Escape' }); tree = render();
   expect(buttons(tree)[0].props['aria-expanded']).toBe(true);
   expect(focusTrigger).not.toHaveBeenCalled();

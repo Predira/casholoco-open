@@ -111,12 +111,12 @@ export function TopBar({ openMapFor, goTo, openAlert, onOpenQuarterClose }: TopB
   const alert = alerts[0];
 
   return (
-    <header ref={barRef} className="topbar">
+    <header ref={barRef} className="topbar" data-edition={IS_PEER ? 'direct' : 'solo'}>
       <div className="topbar-date">
-        <div className="topbar-quarter">{view.dateLabel}</div>
+        <div className="topbar-quarter">{view.dateLabel}<small className="short-turn">{view.turn}/{view.config.totalTurns}</small></div>
         <div className="small muted">
           {t.topbar.quarter(view.turn, view.config.totalTurns)}
-          {' · '}{IS_PEER ? peer.playingPeer : solo.playingSolo}
+          <span className="topbar-edition">{' · '}{IS_PEER ? peer.playingPeer : solo.playingSolo}</span>
         </div>
         {view.turn === view.config.totalTurns && <div className="badge ink">{t.topbar.finalQuarter}</div>}
         <div className="row topbar-tools">
@@ -134,7 +134,7 @@ export function TopBar({ openMapFor, goTo, openAlert, onOpenQuarterClose }: TopB
       </div>
 
       {noClock ? (
-        <div className="topbar-clock" aria-live="off" title={t.topbar.noClockTitle}>
+        <div className="topbar-clock timeless" aria-live="off" title={t.topbar.noClockTitle}>
           <span className="small muted">{t.topbar.noClock}</span>
           <strong>∞</strong>
         </div>

@@ -193,6 +193,7 @@ export interface ActionText {
   expanded(lots: number, product: string, cost: number): string;
 
   marketDepth(commodity: string, liquidity: number): string;
+  commodityRequote: string;
   commodityCash(lots: number, commodity: string, total: number): string;
   commodityBought(lots: number, commodity: string, total: number, avg: number, newPrice: number): string;
   onlyInStock(have: number, commodity: string): string;
@@ -447,6 +448,7 @@ function frText(): EngineText {
     expanded: (n, product, cost) => `+${lots(n)} de capacité pour ${product}, livrés au prochain trimestre. Coût : ${m(cost)}.`,
 
     marketDepth: (cm, liq) => `Le marché (${low(cm)}) ne peut pas absorber plus de ${lots(liq)} d’un coup.`,
+    commodityRequote: 'Le cours ou la trésorerie a changé. Vérifiez le nouveau devis avant de confirmer.',
     commodityCash: (n, cm, total) => `Trésorerie insuffisante : ${lots(n)} de ${low(cm)} coûtent ${m(total)}.`,
     commodityBought: (n, cm, total, avg, np) =>
       `${lots(n)} de ${low(cm)} achetés pour ${m(total)} (${m(avg)} le lot). Le cours passe à ${m(np)}.`,
@@ -1168,6 +1170,7 @@ function enText(): EngineText {
     expanded: (n, product, cost) => `+${lots(n)} of capacity for ${product}, delivered next quarter. Cost: ${m(cost)}.`,
 
     marketDepth: (cm, liq) => `The ${low(cm)} market can’t absorb more than ${lots(liq)} in one go.`,
+    commodityRequote: 'The price or cash balance has changed. Check a fresh quote before confirming.',
     commodityCash: (n, cm, total) => `Insufficient cash: ${lots(n)} of ${low(cm)} cost ${m(total)}.`,
     commodityBought: (n, cm, total, avg, np) =>
       `Bought ${lots(n)} of ${low(cm)} for ${m(total)} (${m(avg)} per lot). The price moves to ${m(np)}.`,

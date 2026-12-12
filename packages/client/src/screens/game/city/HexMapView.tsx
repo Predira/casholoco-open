@@ -34,6 +34,7 @@ import { HexSidePanel, type SidePanelHandlers } from './HexSidePanel';
 import { MapFlowDetail } from './MapFlowDetail';
 import { MapActivityPalette, mapActivities, mapActivityKey, type MapActivity, type MapScenario } from './MapActivityPalette';
 import { MapHoverReadout } from './MapHoverReadout';
+import { SitePicker, SiteComparison } from './SiteComparison';
 import { OpeningChip } from './OpeningChip';
 import { ReportTable } from '../ReportTable';
 import { quarterCloseMessages } from '../../../i18n/quarterClose';
@@ -151,13 +152,17 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
   const [selectionToken, setSelectionToken] = useState(0);
   const referenceOptions = useMemo(() => hexReferenceOptions(view), [view]);
   const colorReference = compare && comparedReference && referenceOptions.some((o) => o.key === hexReferenceKey(comparedReference)) ? comparedReference : reference;
-  const lensReference = colorReference && referenceOrigin ? { ...colorReference, originHexId: referenceOrigin } : colorReference;
+  const lensReference = useMemo(() => colorReference && referenceOrigin ? { ...colorReference, originHexId: referenceOrigin } : colorReference,
+    [colorReference, referenceOrigin]);
   useEffect(() => {
     const options = hexReferenceOptions(view);
     if (!reference || !options.some((option) => option.key === hexReferenceKey(reference))) setReference(options[0]?.ref ?? null);
   }, [view, reference]);
   const [lens, setLens] = useState<HexLens>(isometric ? 'plain' : 'margin');
   const [selected, setSelected] = useState(initialCell);
+  // In comparison mode A is fixed. Taps update B, without changing company, product or decision forms.
+  const [pinned, setPinned] = useState<string | null>(null);
+  useEffect(() => { setPinned(null); }, [view.turn, acting?.id, colorReference, supplyReference]);
   const [hovered, setHovered] = useState<string | null>(null);
   const [actionMode, setActionMode] = useState<MapActionMode | null>(
     intent?.kind === 'launch' ? requestedExisting && !existingFactoryReference ? null : intentBid?.kind === 'land' ? 'land' : 'factory' : intent?.kind === 'deposit' ? 'supply' : intent?.kind === 'move' ? 'move' : null);
@@ -200,7 +205,8 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
     const owner = own.find((c) => c.products.some((p) => p.id === productId));
     if (owner && acting && owner.id !== acting.id) onSelect(owner.id);
   };
-  const openCell = (hexId: string) => {
+  const openCell = (hexId: string, keepPin = false) => {
+    if (!keepPin) setPinned(null);
     if (hexId !== depositBidOrigin) setDepositBidOrigin(null);
     recordTutorialCellSelection(view, hexId);
     const kind = cellNoteKind(view, hexId);
@@ -209,6 +215,10 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
     setSelectionToken((token) => token + 1);
   };
   const selectCell = (hexId: string) => {
+    if (pinned) {
+      openCell(hexId, true);
+      return;
+    }
     const factory = hexFactory(view, hexId);
     const anotherOwnFactory = factory?.mine && factory.product && factory.product.id !== moveMode?.productId;
     if (moveMode && !anotherOwnFactory) {
@@ -269,7 +279,7 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
     }
     setPendingActivity(null);
   };
-  const resetScenario = () => { setReferenceOrigin(null); setSupplyReference(null); setPendingActivity(null); setDepositBidOrigin(null); };
+  const resetScenario = () => { setPinned(null); setReferenceOrigin(null); setSupplyReference(null); setPendingActivity(null); setDepositBidOrigin(null); };
   const selectRecipient = (recipient: HexReference) => {
     if (pendingActivity?.kind === 'supply') setPendingActivity({ ...pendingActivity, recipient });
     else if (supplyReference) setSupplyReference({ ...supplyReference, recipient });
@@ -585,9 +595,20 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
     if (acting?.id !== owner.id) onSelect(owner.id);
     setActionMode(pendingBid.kind === 'land' ? 'land' : 'factory');
   };
+  const sites = { view, reference: lensReference, supplyReference, selected, pinned };
+  const comparison = pinned && <SiteComparison {...sites} name={supplyReference ? content.commodities[supplyReference.commodityId].name : referenceLabel(lensReference) ?? ''} />;
   const paletteActions = acting && <div ref={actionGroup} role="group" tabIndex={-1} aria-label={scenarioText.actionsAt(place(selected))}>
     <span className="hx-action-place">{place(selected)}</span>
-    <div className="hx-action-buttons">
+    {!moveMode && !actionMode && (lensReference || supplyReference) && <SitePicker {...sites} choose={selectCell}
+      toggle={() => {
+        if (pinned) { openCell(pinned); return; }
+        openCell(selected);
+        if (!supplyReference) setReferenceOrigin(selected);
+        setPinned(selected);
+      }}
+      accept={() => { openCell(selected); selectReferenceCell(selected, null); }} />}
+    {!desktop && comparison}
+    {!pinned && <div className="hx-action-buttons">
       {network && !selectedSlot && <button ref={actionRef('land')} type="button" className="btn small" disabled={!canAct || !selectedFree} aria-expanded={actionMode === 'land'}
         onClick={() => setActionMode(actionMode === 'land' ? null : 'land')}>{scenarioText.buyLand}</button>}
       {supplyReference || selectedSlot ? <button ref={actionRef('supply')} type="button" className="btn small" disabled={selectedSlot?.companyId && ownIds.has(selectedSlot.companyId) ? !canAct : !canSupply} aria-expanded={actionMode === 'supply'}
@@ -601,7 +622,7 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
         onClick={() => { const owner = own.find(c => c.products.some(p => p.id === relocatable.id)); if (owner) startMove(owner.id, relocatable.id); }}>{t.hex.moveHere(relocatable.name)}</button>}
       {landCompany && <button ref={actionRef('sell')} type="button" className="btn small ghost" onClick={() => setActionMode(actionMode === 'sell' ? null : 'sell')}>{industryMessages(uiLang).sell}</button>}
       {pendingBid && <button type="button" className="btn small ghost" onClick={reviewPendingBid}>{workspaceText.goToBids}</button>}
-    </div>
+    </div>}
     {inlineForm && <div className="hx-map-form hx-inline-form" data-hx-map-form role="group" tabIndex={-1} aria-label={scenarioText.actionsAt(place(selected))}
       onKeyDown={event => {
         // Portalled confirmations handle their own Escape; composing text and consumed events stay untouched.
@@ -642,7 +663,8 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
         flows={flowProps} legend={legendProps} flowDetail={flowDetail} depositsHex={depositsCell} handlers={sideHandlers} />}
       sideFold={{ foldLabel: sideText.foldSide, reopenText: sideText.reopenSide, reopenLabel: sideText.reopenSideAria, strip: sideStrip }}
       sheet={<>
-        <p className="hx-origin-heading">{scenarioText.selectedOrigin}</p>
+        {desktop && comparison}
+        <p className="hx-origin-heading">{pinned && pinned !== selected ? scenarioText.destination : scenarioText.selectedOrigin}</p>
         <HexCellSheet view={view} hexId={selected} reference={colorReference} discoveryNote={discoveryNote} details={inlineDetails} readOnly
           onOpenCompany={(companyId, productId) => { if (productId) onSelectProduct?.(productId); setOpen({ companyId, productId }); }}
           onOpenDeposit={acting ? undefined : () => goTo('commodities')}>
@@ -652,11 +674,11 @@ export function HexMapView({ company, onSelect, goTo, selectedProductId, onSelec
     >
       {isometric ? <Suspense fallback={<div className="island-loading" role="status">{uiLang === 'en' ? 'Preparing the island…' : 'Préparation de l’île…'}</div>}>
         <IsometricBoard view={view} selectedId={selected} onSelect={selectCell} onInspect={setHovered} onDropActivity={dropActivity} reference={lensReference} supplyReference={supplyReference} lens={lens}
-          delivery={delivery} delta={mapDelta} ranks={!delivery} showToolbar={false} showLegend={false}
+          delivery={delivery} delta={mapDelta} ranks={!delivery} comparing={Boolean(pinned)} showToolbar={false} showLegend={false}
           flowModel={flowModel} flowMode={flowMode} showFlowFigures={figures} showRivals={rivals} frozen={frozen} onToggleStill={onToggleStill}
           onOpenFactory={(companyId, productId) => setOpen({ companyId, productId })} onRequestExpansion={setExpandId} />
       </Suspense> : <HexBoard view={view} selectedId={selected} onSelect={selectCell} onInspect={setHovered} onDropActivity={dropActivity} reference={lensReference} supplyReference={supplyReference} lens={lens}
-        delivery={delivery} delta={mapDelta} ranks={!delivery} showToolbar={false} showLegend={false} onReferenceChange={pickTrackedReference} onLensChange={setLens}
+        delivery={delivery} delta={mapDelta} ranks={!supplyReference} comparing={Boolean(pinned)} showToolbar={false} showLegend={false} onReferenceChange={pickTrackedReference} onLensChange={setLens}
         flowModel={flowModel} flowMode={flowMode} showFlowFigures={figures} showRivals={rivals} minDrawWidth={desktop ? HEX_MIN_DRAW_WIDTH : 0} />}
     </MapWorkspace>
     {!wide && flowDetail(false)}

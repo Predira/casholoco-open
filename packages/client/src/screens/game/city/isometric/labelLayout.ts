@@ -1,5 +1,27 @@
 export interface LabelRect { x: number; y: number; width: number; height: number }
 
+/** Keep the whole tag onscreen even for the outermost parcels, leaving the model and controls clear. */
+export function placeParcelLabel(
+  parcel: LabelRect, size: { width: number; height: number }, viewport: { width: number; height: number },
+  obstacles: readonly LabelRect[],
+): LabelRect | null {
+  const { width, height } = size, gap = 6;
+  const x = parcel.x + parcel.width / 2, y = parcel.y + parcel.height / 2;
+  if (width <= 0 || height <= 0 || x < 0 || x > viewport.width || y < 0 || y > viewport.height) return null;
+  const clamp = (n: number, limit: number) => Math.min(limit - gap, Math.max(gap, n));
+  const cx = clamp(x - width / 2, viewport.width - width), cy = clamp(y - height / 2, viewport.height - height);
+  const options = [
+    { x: cx, y: parcel.y - gap - height }, { x: cx, y: parcel.y + parcel.height + gap },
+    { x: parcel.x - gap - width, y: cy }, { x: parcel.x + parcel.width + gap, y: cy },
+  ];
+  for (const point of options) {
+    if (point.x >= gap && point.y >= gap && point.x + width <= viewport.width - gap && point.y + height <= viewport.height - gap
+      && !obstacles.some(rect => point.x < rect.x + rect.width && point.x + width > rect.x
+        && point.y < rect.y + rect.height && point.y + height > rect.y)) return { ...point, width, height };
+  }
+  return null;
+}
+
 /** Place a city label near its projected anchor, or hide it when no nearby position is legible. */
 export function placeIslandLabel(
   anchor: { x: number; y: number },

@@ -12,6 +12,7 @@ import { HexMapView } from '../src/screens/game/city/HexMapView';
 import { MapActivityPalette, mapActivities, type MapActivity } from '../src/screens/game/city/MapActivityPalette';
 import { MAP_DRAG_END, MAP_DRAG_HIT, type MapDragHit } from '../src/screens/game/city/mapDragBridge';
 import { MapHoverReadout } from '../src/screens/game/city/MapHoverReadout';
+import { SitePicker, SiteComparison } from '../src/screens/game/city/SiteComparison';
 import { CityTab, intentKey } from '../src/screens/game/city/CityTab';
 import { Signs } from '../src/screens/game/city/Signs';
 import { MapFlowDetail } from '../src/screens/game/city/MapFlowDetail';
@@ -194,6 +195,30 @@ function remount() {
 
 
 describe.each(['fr', 'en'] as const)('hex map integration interactions (%s)', (lang) => {
+  it('pins two locations by tap, without changing the product, sending an order or requiring a pointer', () => {
+    const { view } = fixture(lang);
+    const [source, target] = view.hexes!.free;
+    let map = renderMap(view, lang);
+    const select = (id: string) => {
+      (child(map, HexBoard).props.onSelect as (id: string) => void)(id);
+      map = renderMap(view, lang);
+    };
+    select(source);
+    const before = child(map, HexBoard).props.reference;
+    (child(map, SitePicker).props.toggle as () => void)();
+    map = renderMap(view, lang);
+    select(target);
+    expect(child(map, HexBoard).props).toMatchObject({ comparing: true, selectedId: target, reference: before });
+    expect(child(map, SiteComparison).props).toMatchObject({ pinned: source, selected: target, reference: before });
+    expect(child(map, MapHoverReadout).props.hoveredId).toBeNull();
+    expect(renderToStaticMarkup(child(map, SiteComparison))).toContain(lang === 'fr' ? 'Écart de marge B − A' : 'Margin gap B − A');
+    (child(map, SitePicker).props.accept as () => void)();
+    map = renderMap(view, lang);
+    expect(child(map, HexBoard).props).toMatchObject({ comparing: false, selectedId: target, reference: { originHexId: target } });
+    expect(child(map, SiteComparison)).toBeUndefined();
+    expect(transport.emit).not.toHaveBeenCalled();
+  });
+
   it('selects the origin on one click while hovering a destination keeps the colours and flows anchored', () => {
     const { view } = fixture(lang);
     const product = view.companies.find((c) => c.private)!.products[0];
@@ -559,7 +584,7 @@ describe.each(['fr', 'en'] as const)('hex map integration interactions (%s)', (l
     const map = renderMap(view, lang, company);
     const html = renderToStaticMarkup(createElement(MapActivityPalette, child(map, MapActivityPalette).props as unknown as Parameters<typeof MapActivityPalette>[0]));
     expect(html).toContain('data-map-activity="launch:scooters"');
-    expect(html).toContain('🛴');
+    expect(html).toContain('class="sector-seal" data-sector="scooters"');
     expect(html).toContain('data-map-activity="supply:new:oil"');
     expect(html).not.toContain('<select');
     const owned = new Set(view.companies.filter(c => c.private).flatMap(c => c.products.map(p => p.id)));

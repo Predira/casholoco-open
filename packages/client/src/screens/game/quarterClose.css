@@ -1,4 +1,9 @@
-.quarter-close { font-size: .86rem; }
+.quarter-close {
+  container: recap / inline-size;
+  font: .88rem/1.4 var(--sans);
+  overflow-wrap: anywhere;
+}
+.quarter-close :is(h2,h3) { font-family: var(--display); }
 .quarter-close section + section { border-top: 3px double var(--hair); margin-top: 16px; padding-top: 12px; }
 .quarter-close h2 { margin: 0 0 8px; font-size: 1.1rem; }
 .quarter-close h3 { margin: 0; font-size: .95rem; }
@@ -34,5 +39,119 @@
 @media (max-width: 600px) {
   .quarter-close-balances > div { grid-template-columns: 1fr; }
   .quarter-close-balances dd { padding-bottom: 4px; }
-  .quarter-close-products { min-width: 620px; }
+}
+
+
+/* Une ouverture lisible d'un coup d'œil, puis les comptes et les pièces de détail. */
+.recap-eyebrow,
+.recap-impact,
+.recap-company-totals,
+.recap-next {
+  display: flex;
+  gap: 8px 18px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.recap-eyebrow > h2 { margin: 0; }
+.recap-eyebrow > span { color: var(--muted); font-size: .76rem; }
+.quarter-close-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--ink);
+  padding-block: 7px;
+  align-items: end;
+}
+.quarter-close-numbers > div + div { border-left: 1px solid var(--hair); padding-left: 14px; }
+.quarter-close-numbers dd { font: 800 clamp(1.05rem, 3.9cqi, 1.65rem) var(--display); }
+.quarter-close .recap-story h3 { font-size: 1.11rem; margin-top: 12px; }
+.recap-story p { margin: 3px 0 7px; }
+.recap-driver { font-size: .82rem; }
+.recap-impact {
+  padding: 8px 12px;
+  background: var(--card);
+  border-left: 4px solid var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.recap-impact div { display: grid; }
+.recap-impact div:last-child { text-align: right; }
+.recap-impact strong { font: 750 1.04rem var(--display); }
+.recap-impact span { font-size: .8rem; }
+.recap-impact + small { padding: 4px 0; }
+.quarter-close-breakdown > div {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr minmax(6em, .55fr);
+  align-items: baseline;
+  padding: 3px 0;
+  gap: 8px;
+  font-size: .81rem;
+}
+.quarter-close-breakdown dd { text-align: right; font-weight: 650; }
+.quarter-close-breakdown > div::before,
+.quarter-close-breakdown > div::after {
+  content: '';
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  margin-top: 4px;
+  height: 10px;
+}
+.quarter-close-breakdown > div::before {
+  background: linear-gradient(90deg, transparent 49.5%, var(--muted) 49.5% 50.5%, transparent 50.5%), var(--paper-2);
+}
+.quarter-close-breakdown > div::after {
+  width: var(--recap-fill);
+  margin-left: var(--recap-offset);
+  background: var(--recap-color);
+}
+.recap-next {
+  padding: 10px 12px;
+  border: 1px solid var(--up);
+  background: var(--up-bg);
+  margin: 10px 0;
+}
+.recap-next > div { flex: 1 1 300px; }
+.recap-next strong { color: var(--up); font-size: .86rem; }
+.recap-next p { margin: 3px 0 0; }
+.recap-next .btn.primary { color: white; background: var(--up); border-color: var(--up); min-height: 42px; }
+.recap-next .btn.primary:hover { background: var(--ink); }
+.recap-accounts summary { cursor: pointer; font-weight: 700; padding-block: 7px; }
+.recap-accounts summary:hover { text-decoration: underline; }
+.recap-company-totals {
+  border-block: 1px solid var(--hair);
+  background: var(--card);
+  padding: 8px;
+  margin-bottom: 5px;
+}
+.recap-company-totals p { margin: 0; }
+.recap-review { margin: 10px 0; background: var(--card); padding: 10px 12px; }
+.recap-review small { margin: 3px 0; }
+.recap-comparison { padding-block: 7px; }
+.recap-comparison h4 { margin: 0; font-size: .87rem; }
+.recap-comparison table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.recap-comparison th, .recap-comparison td { text-align: right; padding: 4px; border-bottom: 1px solid var(--hair); }
+.recap-comparison th:first-child { text-align: left; width: 32%; }
+.recap-comparison tbody th { font-weight: 500; }
+.recap-comparison td:nth-child(3) { background: var(--paper-2); font-weight: 700; }
+.recap-finding { color: var(--warn); margin: 0; font-size: .82rem; font-weight: bold; }
+.quarter-close-products th:first-child { min-width: 85px; }
+@container recap (width < 590px) {
+  .quarter-close .btn.tiny,
+  .quarter-close-product-link,
+  .recap-accounts summary { min-height: 40px; }
+  .quarter-close-numbers { gap: 6px; }
+  .quarter-close-numbers > div + div { padding-left: 8px; }
+  .quarter-close-breakdown > div { grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 3px 8px; }
+  .quarter-close-breakdown dd { grid-column: 2; grid-row: 1; }
+  .quarter-close-breakdown > div::before,
+  .quarter-close-breakdown > div::after { grid-column: 1 / -1; grid-row: 2; height: 6px; margin-top: 0; }
+  .recap-impact div:last-child { text-align: left; }
+  .recap-next .btn.primary { width: 100%; }
+  .quarter-close-products thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .quarter-close-products, .quarter-close-products tbody, .quarter-close-products tr { display: block; }
+  .quarter-close-products tbody th { display: block; font-size: .87rem; }
+  .quarter-close-products td { display: flex; justify-content: space-between; gap: 6px; white-space: normal; }
+  .quarter-close-products td::before { content: attr(data-label); text-align: left; color: var(--muted); }
+  .recap-review { padding: 8px; }
+  .recap-comparison th, .recap-comparison td { padding: 5px 2px; font-size: .75rem; }
 }

@@ -96,7 +96,10 @@ function build(lang: Lang): Fmt {
     },
     pct: (r, digits = 1) => formatPct(r, digits, lang),
     signedPct: (r, digits = 1) => formatSignedPct(r, digits, lang),
-    lots: (n, precision) => precision === undefined ? formatLots(n, lang) : `${precise(n, precision)} lots`,
+    lots: (n, precision) => {
+      const printed = precision === undefined ? formatLots(n, lang) : `${precise(n, precision)} lots`;
+      return /^-?1([.,]0+)? lots$/.test(printed) ? printed.slice(0, -1) : printed;
+    },
     int: (n) => nfInt.format(Math.round(n)),
     num: (n) => nf2.format(n),
     fixed: (n, digits) => formatNumber(n, digits, lang),

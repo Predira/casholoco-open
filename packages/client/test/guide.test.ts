@@ -1,3 +1,4 @@
+import { industryMessages } from '../src/i18n/industry';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -133,7 +134,7 @@ describe('sujet « board » et carte hexadécimale', () => {
     // Les dix lignes de « Comment jouer », puis le plateau.
     expect(lines).toHaveLength(t.help.lines('10 %').length + 1);
     expect(lines.at(-1)![0]).toContain('how-to-play-board');
-    expect(hex).toContain(escaped(t.guide.basicsBoard.split('**')[2]));
+    expect(hex).toContain(escaped(industryMessages(lang).basics.split('**')[2]));
     expect(hex).toContain(escaped(t.guide.basicsBoardLink));
     expect(hex).toContain('data-guide-board-link');
     // Le salon et l'accueil montrent la ligne sans lien (pas de partie « Pour aller plus loin » sous la main).

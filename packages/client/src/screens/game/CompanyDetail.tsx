@@ -27,7 +27,7 @@ import {
   WHISTLEBLOW_SCANDAL,
 } from '../../rules';
 import { turnLabels } from '../../util';
-import { useContent, useT } from '../../i18n';
+import { useContent, useT, useUiLang } from '../../i18n';
 import { Rich } from '../../i18n/Rich';
 import { useFmt } from '../../fmt';
 import { ReportTable } from './ReportTable';
@@ -179,12 +179,15 @@ export function CompanyDetail({ company: c, onClose, embedded = false }: { compa
   );
 }
 
+function fmtPct(n: number, total: number) { return `${100 * n / Math.max(1,total)}%`; }
+
 function TradePanel({ company: c }: { company: CompanyView }) {
   const { me, playerName, view } = useGame();
   const t = useT();
   const fmt = useFmt();
   const S = c.sharesOutstanding;
   const p = c.sharePrice;
+  const fr = useUiLang() === 'fr';
   const mine = c.holdings[me.id] ?? 0;
   const myPct = holdingPct(c, me.id);
   const isController = c.controllerId === me.id;
@@ -213,12 +216,22 @@ function TradePanel({ company: c }: { company: CompanyView }) {
       {c.status === 'active' && isController && (
         <div className="small control-line up">
           <Rich text={t.trade.youControl(c.name)} />
+          {myPct <= CONTROL_THRESHOLD && <> {fr ?
+            'Vous gardez les commandes tant que vous conservez des titres et qu’aucun rival ne dépasse 50 %.' :
+            'You remain in charge while you hold shares and no rival owns more than 50%.'}</>}
         </div>
       )}
-      {c.status === 'active' && !isController && mine > 0 && (
+      {c.status === 'active' && !isController && (
         <div className="small control-line">
           <Rich text={t.trade.toControl(fmt.int(missing), missing, c.name)} />
-          {missing > c.floatShares && <> {t.trade.toControlNoFloat(fmt.int(c.floatShares))}</>}
+          <div className="control-meter" aria-hidden="true">
+            <span style={{ width: fmtPct(mine,S) }} /><i style={{ width: fmtPct(Math.min(missing,maxBuy),S) }} />
+          </div>
+          {missing > c.floatShares ? <> {t.trade.toControlNoFloat(fmt.int(c.floatShares))} {fr ?
+            'Il faudra négocier un bloc avec un autre actionnaire.' : 'You will need to negotiate a block with another shareholder.'}</> :
+            <>{fr ? 'Coût estimé, impact sur le cours inclus' : 'Estimated cost including price impact'} · <strong>{fmt.money(shareBuyCost(p,missing,S),2)}</strong>
+              {maxBuy < missing && <> · {fr ? 'Achetable maintenant' : 'Available to you now'} {fmt.int(maxBuy)}</>}</>}
+
         </div>
       )}
       {locked > 0 && !founderLocked && (
@@ -310,7 +323,7 @@ function WhistleTile({ company: c }: { company: CompanyView }) {
         <strong>{t.whistle.title}</strong>
         <p className="small muted">{t.whistle.body(fmt.money(WHISTLEBLOW_COST), WHISTLEBLOW_SCANDAL, fmt.num(c.scandalMultiplier ?? 1), fmt.num(WHISTLEBLOW_SCANDAL * (c.scandalMultiplier ?? 1)))}</p>
         <p className="small">
-          {t.whistle.level(t.scandalLevel[c.scandalLevel])} <ScandalBadge level={c.scandalLevel} />
+          {t.whistle.level(t.scandalLevel[c.scandalLevel])}
         </p>
         {reason && <p className="small muted italic">{reason}</p>}
       </div>

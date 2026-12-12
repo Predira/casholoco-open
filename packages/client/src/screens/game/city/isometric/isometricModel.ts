@@ -22,6 +22,7 @@ export interface IslandFactory {
   extensionRatio: number;
   /** Only a granted own product can expose a pending capacity extension. */
   pendingExtension: boolean;
+  pendingCapacity: number | null;
   constructing: boolean;
   incubator: boolean;
   /** Quantitative cargo marks only exist for one's own granted stock. */
@@ -138,6 +139,7 @@ export function buildIslandModel(view: PlayerView, flowModel?: FlowModel | null,
       factories.push({ id: product.id, companyId: company.id, cellId, name: product.name, companyName: company.name,
         sectorId: product.sectorId, color: company.color, mine, point: { x: cell.x, y: cell.y }, capacity,
         extensionRatio: Math.min(1, Math.max(0, (capacity - baseCapacity) / Math.max(1, baseCapacity))),
+        pendingCapacity: own ? finiteNonnegative(pendingCapacity) : null,
         pendingExtension: finiteNonnegative(pendingCapacity) > 0 && !product.comingSoon,
         constructing: Boolean(product.comingSoon), incubator: Boolean(product.incubator),
         stockPallets: stock === undefined ? null : Math.min(5, Math.ceil(finiteNonnegative(stock) / Math.max(1, capacity / 5))),

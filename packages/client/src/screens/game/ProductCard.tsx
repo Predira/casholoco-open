@@ -1,3 +1,4 @@
+import { SectorSeal } from '../../components/SectorSeal';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { CompanyView, ProductView } from '@muchomoney/core';
 import { CITY_IDS, SECTORS, cityWeights, estimateSales } from '@muchomoney/core';
@@ -30,7 +31,8 @@ import { currentProductFreight } from './city/freight';
 export function ProductCard({ company, product, onMove, wide = false }: { company: CompanyView; product: ProductView; onMove?: (productId: string) => void; wide?: boolean }) {
   const { refPrice, view } = useGame();
   const t = useT();
-  const industry = industryMessages(useUiLang());
+  const uiLang = useUiLang();
+  const industry = industryMessages(uiLang);
   const fmt = useFmt();
   const sectorLabel = useContent().sectors[product.sectorId];
   const mapNames = useContent().mapNames;
@@ -112,6 +114,8 @@ export function ProductCard({ company, product, onMove, wide = false }: { compan
     ? estimateSales(product.sectorId, priv.market, decisions(Math.max(1, Math.round(draft.production)))).demand
     : null;
   const fitTarget = demand === null ? null : Math.min(capacityLots, Math.max(0, Math.round(demand - (priv?.stock ?? 0))));
+  const fitted = fitTarget !== null && estimate && priv?.market && fitTarget !== Math.round(draft.production)
+    ? estimateSales(product.sectorId, priv.market, decisions(fitTarget)) : null;
   // Ventes du dernier trimestre par ville (secteurs régionaux, §5.2 bis) : part de chaque ville,
   // ▲/▼ quand elle s'écarte de plus de 5 points de la part de la ville dans les clients du secteur.
   let salesByCityLine: string | null = null;
@@ -138,7 +142,7 @@ export function ProductCard({ company, product, onMove, wide = false }: { compan
         <header className="product-head">
           <div>
             <span className="product-emoji" aria-hidden>
-              {sector?.emoji ?? '📦'}
+              <SectorSeal sector={product.sectorId} />
             </span>
             <strong className="product-name">{product.name}</strong>
             <div className="small muted">
@@ -245,6 +249,10 @@ export function ProductCard({ company, product, onMove, wide = false }: { compan
                 <InfoTip text={t.product.fitDemandTip(lots(demand), fmt.lots(priv?.stock ?? 0), fmt.lots(fitTarget))} align="left" />
               </span>
             )}
+            {fitTarget !== null && fitted && estimate && <span className="fit-preview">
+                  {uiLang === 'fr' ? 'Production' : 'Output'} {fmt.int(draft.production)} → {fmt.lots(fitTarget)}
+                  {' · '}{uiLang === 'fr' ? 'variation de marge estimée' : 'estimated margin change'} <b>{fmt.signedMoney(fitted.margin - estimate.margin,1)}</b>
+                </span>}
           </div>
           <NumberField
             label={t.product.marketing}

@@ -302,10 +302,11 @@ describe('bots « stagiaires » (GameConfig.botLevel)', () => {
     }
   });
 
-  it.each(SECTOR_IDS)('un débutant passif en %s bat les stagiaires du salon par défaut plus souvent que les bots normaux', (sectorId) => {
+  it.each(SECTOR_IDS)('un débutant passif en %s bat les stagiaires du salon par défaut plus souvent que les bots normaux', async (sectorId) => {
     let internWins = 0;
     let normalWins = 0;
     for (let seed = 1; seed <= 10; seed++) {
+      if (seed === 1) await new Promise<void>(resolve => setTimeout(resolve, 0));
       for (const level of ['intern', 'normal'] as const) {
         // The first sector is the lobby default (energy drinks), preserved by
         // this matrix. All sectors face the same ordinary three-bot line-up.
@@ -330,9 +331,10 @@ describe('bots « stagiaires » (GameConfig.botLevel)', () => {
     expect(internWins).toBeGreaterThanOrEqual(5);
   });
 
-  it.each(SECTOR_IDS)('les réglages de départ de %s permettent aussi de battre les stagiaires sans aucune action', (sectorId) => {
+  it.each(SECTOR_IDS)('les réglages de départ de %s permettent aussi de battre les stagiaires sans aucune action', async (sectorId) => {
     let wins = 0;
     for (let seed = 1; seed <= 10; seed++) {
+      if (seed === 1) await new Promise<void>(resolve => setTimeout(resolve, 0));
       const s = createGame({ ...config(seed), botLevel: 'intern' }, [human('h', sectorId), ...bots(3)]);
       // Fully passive: even production stays at its initial value. This guards
       // against defaults that need an unadvertised intervention to remain viable.

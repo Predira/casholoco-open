@@ -27,7 +27,8 @@
 .island-loading { display: grid; place-items: center; min-height: 480px; background: #d4e8e6; color: #273a3b; }
 @media (min-width: 960px) {
   .map-workspace-isometric .map-workspace-column { min-width: 0; }
-  .map-workspace-isometric .iso-stage { height: clamp(360px, calc(100dvh - var(--island-stage-top, 320px) - 140px), 740px); min-height: 360px; }
+  .map-workspace-isometric { --map-stage-height: clamp(360px, calc(100dvh - var(--island-stage-top, 220px) - 84px), 880px); }
+  .map-workspace-isometric .iso-stage { height: var(--map-stage-height); min-height: 360px; }
 }
 
 @media (min-width: 960px) {

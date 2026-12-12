@@ -182,8 +182,11 @@ export function sceneWalkers(flow: ProductFlow): { served: number; unserved: num
   // À l'arrêt, personne n'est servi.
   if (flow.status === 'idle') return { served: 0, unserved: total };
   if (flow.status !== 'shortage') return { served: total, unserved: 0 };
-  const unserved = Math.max(1, Math.min(total, Math.round((total * flow.shortage) / flow.demand)));
-  return { served: total - unserved, unserved };
+  // Même à très petite échelle, ne pas effacer l'un des deux groupes d'une rupture partielle.
+  if (!flow.sales) return { served: 0, unserved: total };
+  const both = Math.max(2, total);
+  const unserved = Math.max(1, Math.min(both - 1, Math.round((both * flow.shortage) / flow.demand)));
+  return { served: both - unserved, unserved };
 }
 
 // ---------------------------------------------------------------------------

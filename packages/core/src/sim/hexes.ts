@@ -10,6 +10,7 @@ import { MIX_REF_OTHERS, WAGE_PRESSURE_MAX_PLANTS, WAGE_PRESSURE_PER_PLANT } fro
 import { ownedLand, usesIndustryNetwork } from './industry';
 
 const ZONE_HEX = Object.fromEntries(HEXES.filter((h) => h.zone).map((h) => [h.zone, h.id])) as Record<ZoneId, string>;
+const ZONE_SQUARE = Object.fromEntries(boardCells({ mapMode: 'square' }).filter((h) => h.zone).map((h) => [h.zone, h.id])) as Record<ZoneId, string>;
 export const capitalHexId = ZONE_HEX.capital;
 export const ISLAND_HEX_ID = 'A15';
 export const FERRY_KM = 325;
@@ -17,7 +18,7 @@ export const HEAT_PRICE = 5;
 
 /** Case du nœud d'une zone. */
 export function zoneHexId(zoneId: ZoneId, config?: BoardConfig): string {
-  return config?.mapMode === 'square' ? boardCells(config).find(h => h.zone === zoneId)!.id : ZONE_HEX[zoneId];
+  return config?.mapMode === 'square' ? ZONE_SQUARE[zoneId] : ZONE_HEX[zoneId];
 }
 
 const NODE_IDS = [...Object.keys(ZONES), ...Object.keys(DEPOSITS), ...Object.keys(JUNCTIONS)];

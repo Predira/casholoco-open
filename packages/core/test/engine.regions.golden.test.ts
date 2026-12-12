@@ -49,6 +49,8 @@ function economicSnapshot(state: GameState): string {
     delete player.quarterPersonalCostDetails;
     delete player.openingFortuneSnapshot;
   }
+  // Backlinks only connect two printed texts. Keep every headline, rumor, and all hidden keys in the golden.
+  for (const issue of copy.journal) for (const article of issue.articles) delete article.followsRumor;
   // The only new product metadata excluded here; all prices, decisions, results and positions remain hashed.
   for (const company of Object.values(copy.companies)) for (const product of company.products) delete product.lastSalesOrigin;
   // Freight snapshots and settled splits are derived display metadata; the billed total stays in the golden.

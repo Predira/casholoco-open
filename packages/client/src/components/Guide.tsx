@@ -21,7 +21,9 @@ function useTabLabel(): (id: TabId) => string {
  * Mode d'emploi en trois parties : l'essentiel (les dix lignes de « Comment jouer »), onglet par onglet, et les règles
  * des coups plus rares. Des règles, jamais de conseils de stratégie.
  */
-export function Guide() {
+type MapMode = 'classic' | 'hex' | 'square';
+
+export function Guide({ mapMode }: { mapMode?: MapMode } = {}) {
   const t = useT();
   const [section, setSection] = useState<GuideSection>('basics');
   // Lien « Pour aller plus loin › Le plateau » de « L'essentiel » : la partie s'ouvre sur ce sujet, focus compris.
@@ -37,7 +39,7 @@ export function Guide() {
         }}
         ariaLabel={t.guide.sectionsAria}
       />
-      <GuidePanel section={section} focusBoard={boardAsked} onOpenBoard={() => {
+      <GuidePanel mapMode={mapMode} section={section} focusBoard={boardAsked} onOpenBoard={() => {
         setSection('more');
         setBoardAsked(true);
       }} />
@@ -66,8 +68,8 @@ export function GuidePanel({ section, mapMode, onOpenBoard, focusBoard = false }
   // Mode carte : prop explicitement fournie, sinon celui de la partie ou du salon en cours.
   const storeMapMode = useApp((s) => s.view?.config.mapMode ?? s.lobby?.config.mapMode);
   const mode = mapMode ?? storeMapMode;
-  const network = useApp(s => ['hex', 'square'].includes(s.view?.config.mapMode ?? s.lobby?.config.mapMode ?? 'classic')
-    && (s.view?.config.industryRules ?? s.lobby?.config.industryRules) === 'network');
+  const industry = useApp(s => s.view?.config.industryRules ?? s.lobby?.config.industryRules);
+  const network = industry === 'network' || (!industry && !!mapMode && mapMode !== 'classic');
   const topics = (mode === 'hex' || mode === 'square') ? ['board' as const, ...GUIDE_TOPICS.filter((id) => id !== 'board')] : GUIDE_TOPICS;
   const boardSummary = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -120,12 +122,12 @@ export function GuidePanel({ section, mapMode, onOpenBoard, focusBoard = false }
 }
 
 /** Le mode d'emploi dans une fenêtre ; `actions` s'ajoute au bouton Fermer (la checklist, en partie). */
-export function GuideModal({ onClose, actions }: { onClose: () => void; actions?: ReactNode }) {
+export function GuideModal({ onClose, actions, mapMode }: { mapMode?: MapMode; onClose: () => void; actions?: ReactNode }) {
   const t = useT();
   return (
     <Modal title={t.guide.title} onClose={onClose} wide>
       <div className="stack">
-        <Guide />
+        <Guide mapMode={mapMode} />
         <div className="row end">
           {actions}
           <button type="button" className="btn primary" onClick={onClose}>

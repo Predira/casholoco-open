@@ -5,6 +5,7 @@
  * géographiques (lancement, déménagement) envoient sur « La carte » avec l'intention correspondante.
  */
 import { useState } from 'react';
+import { Challenge } from './Notebook';
 import type { CompanyView } from '@muchomoney/core';
 import { useGame } from '../../hooks/useGame';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
@@ -23,7 +24,9 @@ import { ProductCard } from './ProductCard';
 import { ExpandCapacityModal } from './ExpandCapacityModal';
 import { EmptyPlotScene } from './factories/PlotScene';
 import { ProductPlot } from './factories/ProductPlot';
+import { workshopText } from './factories/workshopText';
 import './navigationDetails.css';
+import './factories/workshop.css';
 
 /** Légende dépliée (mémorisée dans ce navigateur) ; sans préférence, elle reste repliée. */
 const LEGEND_OPEN_KEY = 'casholoco.factories.legendOpen';
@@ -43,6 +46,7 @@ export function FactoriesTab({ company, onSelect, goTo, onSelectProduct, onMap, 
   const { myCompanies, view } = useGame();
   const t = useT();
   const labels = navigationDetailsMessages(useUiLang());
+  const text = workshopText(useUiLang());
   const fmt = useFmt();
   const reduced = useReducedMotion();
   const [frozen, setFrozen] = useState(() => loadFlag(STILL_KEY));
@@ -90,7 +94,6 @@ export function FactoriesTab({ company, onSelect, goTo, onSelectProduct, onMap, 
           <h2>
             <span aria-hidden>{company.emoji}</span> {t.factories.title(company.name)} <span className="badge">{t.game.beta}</span>
           </h2>
-          <p className="small muted">{network ? labels.networkIntro : t.factories.intro}</p>
         </div>
         <div className="stat-grid small-stats factories-counts">
           <Stat label={t.factories.cash} value={fmt.money(company.cash)} tone={company.cash < 0 ? 'down' : undefined} />
@@ -104,10 +107,11 @@ export function FactoriesTab({ company, onSelect, goTo, onSelectProduct, onMap, 
       <div className="factories-tools">
         <details className="factories-legend" open={legendOpen} onToggle={(e) => saveFlag(LEGEND_OPEN_KEY, e.currentTarget.open)}>
           <summary>{t.factories.legendTitle}</summary>
+          <p>{network ? labels.networkIntro : t.factories.intro}</p>
           <ul>
-            {(['lab', 'factory', 'crane', 'stock', 'shop', 'walkers', 'billboard', 'green'] as const).map((k) => (
-              <li key={k}>
-                <Rich text={t.factories.legend[k]} />
+            {text.legend.map(line => (
+              <li key={line}>
+                <Rich text={line} />
               </li>
             ))}
           </ul>
@@ -155,6 +159,7 @@ export function FactoriesTab({ company, onSelect, goTo, onSelectProduct, onMap, 
           </article>
         )}
       </div>
+      <Challenge />
       {free === 0 && !network && <p className="small muted">{labels.productsFull(max <= MAX_ACTIVE_PRODUCTS)}</p>}
 
       {settings && (

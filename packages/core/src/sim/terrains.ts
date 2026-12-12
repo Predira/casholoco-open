@@ -1,7 +1,7 @@
 /** Les dotations appartiennent à leur usine de départ ; la seule géographie ne donne aucun privilège. */
 import { heatCredit, zoneHexId } from './hexes';
 import { capitalCellId, isSpatialMap, hexDistance } from '../content/hexes';
-import { boardTerrains } from '../content/boardTerrains';
+import { boardTerrain } from '../content/boardTerrains';
 
 import { SECTORS } from '../content';
 
@@ -12,7 +12,7 @@ import { clamp, fin } from './util';
 
 export function activeTerrain(state: GameState, id: string): { terrain: TerrainDef; company: CompanyState; product: ProductState } | undefined {
   if (!isSpatialMap(state.config)) return undefined;
-  const terrain = boardTerrains(state.config).find((t) => t.id === id);
+  const terrain = boardTerrain(state.config, id);
   if (!terrain) return undefined;
   for (const company of Object.values(state.companies)) {
     if (company.status !== 'active') continue;
@@ -24,7 +24,7 @@ export function activeTerrain(state: GameState, id: string): { terrain: TerrainD
 
 export function activePlantTerrain(state: GameState, p: Partial<ProductState>, c?: CompanyState): TerrainDef | undefined {
   if (!isSpatialMap(state.config) || !p.terrainId) return undefined;
-  const terrain = boardTerrains(state.config).find((t) => t.id === p.terrainId);
+  const terrain = boardTerrain(state.config, p.terrainId);
   if (!terrain || p.hexId !== terrain.hex) return undefined;
   const owner = c ?? Object.values(state.companies).find((x) => x.products.some((q) => q.id === p.id));
   return owner?.status === 'active' && owner.products.some((q) => q.id === p.id && q.terrainId === terrain.id) ? terrain : undefined;

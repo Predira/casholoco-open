@@ -37,3 +37,6 @@
 .pending-saved-product dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 8px 0; font-size: .82rem; }
 .pending-saved-product dt { color: var(--muted); }
 .pending-saved-product dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.pending-decisions-panel .mq-launch { margin-block:12px; overflow-wrap:anywhere; }
+.pending-decisions-panel .mq-launch button { white-space:normal; min-height:40px; }

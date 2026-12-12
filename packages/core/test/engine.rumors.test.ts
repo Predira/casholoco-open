@@ -4,7 +4,7 @@ import type { RumorReliability } from '../src/types';
 import { bots, config } from './helpers';
 
 describe('rumeurs : la fiabilité affichée est un indice, jamais une certitude (§9)', () => {
-  it('élevée > moyenne > faible, et une rumeur « faible » peut être vraie', () => {
+  it('élevée > moyenne > faible, et une rumeur « faible » peut être vraie', async () => {
     const tally: Record<RumorReliability, { vraies: number; total: number }> = {
       faible: { vraies: 0, total: 0 },
       moyenne: { vraies: 0, total: 0 },
@@ -12,6 +12,8 @@ describe('rumeurs : la fiabilité affichée est un indice, jamais une certitude 
     };
     // A larger fixed cohort keeps the calibration meaningful after news mechanics change the RNG stream.
     for (let seed = 1; seed <= 200; seed++) {
+      // Give the worker a chance to deliver pending results during this CPU-heavy cohort.
+      if (seed % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       const g = createGame(config(seed, 16), bots(6));
       for (let turn = 1; turn < 16; turn++) {
         const issue = g.journal.at(-1)!;
@@ -22,6 +24,9 @@ describe('rumeurs : la fiabilité affichée est un indice, jamais une certitude 
           if (keys[i]?.startsWith('news:')) tally[r.reliability].vraies += 1;
         });
         resolveTurn(g);
+        for (const article of g.journal.at(-1)!.articles) {
+          if (article.followsRumor !== undefined) expect(keys[article.followsRumor]).toMatch(/^news:/);
+        }
       }
     }
     const p = (k: RumorReliability) => tally[k].vraies / tally[k].total;
@@ -33,5 +38,5 @@ describe('rumeurs : la fiabilité affichée est un indice, jamais une certitude 
     expect(p('élevée')).toBeGreaterThan(0.72);
     expect(p('élevée')).toBeLessThan(0.88);
     // 200 parties de 15 tours : le moteur des personnalités est plus lourd, et la suite complète tourne en parallèle.
-  }, 120_000);
+  }, 300_000);
 });

@@ -1,4 +1,8 @@
+import { readNotebook, type Notebook } from '../notebook';
 import { BOT_LEVELS, COMMODITY_IDS, SECTOR_IDS, type GameState, type Lang } from '@muchomoney/core';
+
+import { parseTutorial, type TutorialState } from '../tutorial';
+import { type SoloSetup, parseSetup } from './setup';
 
 /** A save is local game data, never a server session or an authentication token. */
 export const SOLO_SAVE_KEY = 'casholoco:solo:v1';
@@ -19,6 +23,9 @@ export interface SoloSave {
   playerId: typeof SOLO_PLAYER_ID;
   saveId: string;
   state: GameState;
+  setup?: SoloSetup;
+  tutorial?: TutorialState;
+  notebook?: Notebook;
 }
 
 export interface SoloSaveInfo {
@@ -28,6 +35,7 @@ export interface SoloSaveInfo {
   lang: Lang;
   phase: GameState['phase'];
   playerName: string;
+  companyName?: string;
   mapMode: 'classic' | 'hex' | 'square';
 }
 
@@ -145,8 +153,8 @@ function gameShape(value: unknown): value is GameState {
   return safeJson(value);
 }
 
-export function encodeSoloSave(state: GameState, saveId: string): string {
-  return JSON.stringify({ format: 'casholoco-solo', version: SOLO_SAVE_VERSION, playerId: SOLO_PLAYER_ID, saveId, state } satisfies SoloSave);
+export function encodeSoloSave(state: GameState, saveId: string, context?: Pick<SoloSave, 'setup' | 'tutorial' | 'notebook'>): string {
+  return JSON.stringify({ format: 'casholoco-solo', version: SOLO_SAVE_VERSION, playerId: SOLO_PLAYER_ID, saveId, state, ...context } satisfies SoloSave);
 }
 
 export function decodeSoloSave(text: string): SoloSave | null {
@@ -154,7 +162,12 @@ export function decodeSoloSave(text: string): SoloSave | null {
   try {
     const value: unknown = JSON.parse(text);
     if (!record(value) || value.format !== 'casholoco-solo' || value.version !== SOLO_SAVE_VERSION || value.playerId !== SOLO_PLAYER_ID || typeof value.saveId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(value.saveId) || !gameShape(value.state)) return null;
-    return value as unknown as SoloSave;
+    const save = value as unknown as SoloSave;
+    save.setup = parseSetup(value.setup, save.state);
+    save.notebook = value.notebook && safeJson(value.notebook) ? readNotebook(value.notebook) : undefined;
+    const tutorial = value.tutorial && safeJson(value.tutorial) ? parseTutorial(JSON.stringify(value.tutorial)) : undefined;
+    save.tutorial = tutorial && tutorial.room === value.saveId ? tutorial : undefined;
+    return save;
   } catch {
     return null;
   }
@@ -167,6 +180,7 @@ export function saveInfo(state: GameState, saveId: string): SoloSaveInfo {
     totalTurns: state.config.totalTurns,
     lang: state.config.lang ?? 'fr',
     phase: state.phase,
+    companyName: Object.values(state.companies).find(c => c.controllerId === SOLO_PLAYER_ID)?.name,
     playerName: state.players[SOLO_PLAYER_ID].name,
     mapMode: state.config.mapMode ?? 'classic',
   };

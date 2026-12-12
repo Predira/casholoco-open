@@ -365,6 +365,11 @@ export function startTurn(state: GameState, log: TurnLog | null): void {
     used.add(mainCard.id);
     rememberNews(state, mainCard.id);
     main = applyNewsCard(state, preparedCryptoCard(state, mainCard, scheduled), 'headline');
+    // Only link two public texts after publication. A substituted story never confirms a rumour.
+    if (scheduled?.cardId === mainCard.id) {
+      const index = state.rumorKeys?.[state.turn - 1]?.indexOf(`news:${mainCard.id}`) ?? -1;
+      if (index >= 0) main.followsRumor = index;
+    }
     // Krach crypto : les dirigeants qui ont liquidé leur ligne le trimestre précédent font les brèves.
     insiderBriefs = cryptoInsiderSaleBriefs(state, mainCard.id);
   }

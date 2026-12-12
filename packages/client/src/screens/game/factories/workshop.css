@@ -1,0 +1,188 @@
+/* Feuille de l’atelier. L'illustration prend la colonne de gauche, les décisions
+   et leur estimation restent en vis-à-vis. Éviter les débordements sur mobile. */
+.factories { container: workshop / inline-size; }
+.factories .factories-head {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: center;
+}
+.factories .factories-counts { margin: 0; }
+.factories .factories-title h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.1rem, 2cqi, 1.55rem);
+}
+.factories .factories-tools {
+  margin: 5px 0;
+  flex-direction: row;
+  align-items: flex-start;
+}
+.factories .factories-legend summary {
+  padding: 6px 0;
+}
+.factories .plot-grid { grid-template-columns: minmax(0, 1fr); }
+.factories .plot:not(.plot-free) {
+  display: grid;
+  grid-template-columns: minmax(0, 57fr) minmax(0, 43fr);
+  grid-template-areas: 'header actions' 'scene forecast' 'comparison comparison';
+}
+.factories .plot-head {
+  grid-area: header;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.factories .plot-name {
+  font: 800 1.25rem var(--display);
+}
+.factories .plot-actions {
+  grid-area: actions;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 12px;
+}
+.factories .plot-actions .btn {
+  flex: 1 1 auto;
+  min-height: 40px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.factories .plot:not(.plot-free) > .plot-body {
+  grid-area: forecast;
+  gap: 8px;
+  min-width: 0;
+  border-top: 1px solid var(--hair);
+  border-left: 1px solid var(--hair);
+}
+.factories .picto-block { gap: 5px; }
+.factories .picto-legend { border-top: 1px dotted var(--hair); padding-top: 4px; }
+.factories .plot-body > p.small { font-family: var(--sans); }
+.factories .plot-verdict + p { font-size: 1rem; font-weight: 650; }
+.workshop {
+  grid-area: scene;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.workshop .plot-scene g[data-station] { cursor: pointer; }
+.workshop .plot-scene .is-selected { filter: drop-shadow(0 0 3px #ffd743) drop-shadow(0 0 1px #fff); }
+.station-select {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-bottom: 1px solid var(--hair);
+}
+.station-select button {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 7px 2px;
+  min-height: 48px;
+  line-height: 1.2;
+  cursor: pointer;
+  font-family: var(--sans);
+  font-size: .78rem;
+  color: var(--ink-2);
+  background: var(--card);
+  border: none;
+  border-right: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+}
+.station-select button:last-child { border-right: none; }
+.station-select button strong { color: var(--ink); font-size: .94rem; font-variant-numeric: tabular-nums; }
+.station-select button:hover:not(:disabled) { background: var(--paper-2); }
+.station-select button:disabled { cursor: default; }
+.station-select button[aria-pressed=true],
+.station-select button[aria-pressed=true]:hover {
+  color: var(--card);
+  background: var(--ink);
+}
+.station-select button[aria-pressed=true] strong { color: var(--card); }
+.station-select button:focus-visible { outline: 3px solid #bc6900; outline-offset: -3px; }
+.station-tip {
+  margin: 0;
+  flex: 1;
+  padding: 6px 12px;
+  font-family: var(--sans);
+}
+.workshop-load {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--paper-2);
+  font: 500 .87rem var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.workshop-track {
+  flex: 1 0 60px;
+  border: 1px solid var(--muted);
+  background: var(--card);
+  height: 12px;
+}
+.workshop-track > span {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(-50deg, #29664e 0 5px, #3f855f 5px 8px);
+}
+.plot-comparison { grid-area: comparison; border-top: 1px solid var(--hair); }
+.plot-comparison summary {
+  padding: 11px 14px;
+  font: 650 .88rem var(--sans);
+  cursor: pointer;
+}
+.plot-comparison-body {
+  display: grid;
+  grid-template-columns: minmax(0, 57fr) minmax(0, 43fr);
+  gap: 15px;
+  padding: 0 14px 14px;
+}
+.factories .plot-free {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: center;
+}
+.factories .plot-free .plot-body { display: grid; grid-template-columns: 1fr auto; }
+.factories .plot-free .plot-body > * { grid-column: 1; }
+.factories .plot-free .plot-body .btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.factories .plot-free .plot-scene { border: none; }
+@container workshop (width < 1000px) {
+  .factories .plot-actions .btn { padding: 7px; font-size: .82rem; }
+  .factories .factories-head { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); gap: 10px; }
+  .station-select button { font-size: .72rem; }
+  .station-select button strong { font-size: .82rem; }
+}
+@container workshop (width < 860px) {
+  .factories .plot:not(.plot-free),
+  .plot-comparison-body,
+  .factories .factories-head { grid-template-columns: minmax(0, 1fr); }
+  .factories .plot:not(.plot-free) {
+    grid-template-areas: 'header' 'actions' 'scene' 'forecast' 'comparison';
+  }
+  .factories .plot:not(.plot-free) > .plot-body { border-left: none; }
+  .factories .plot-actions { padding: 2px 8px 8px; }
+  .factories .plot-actions .btn { min-height: 44px; }
+  .factories .plot-free { grid-template-columns: 140px minmax(0, 1fr); }
+  .factories .plot-free .plot-body { display: flex; }
+}
+@container workshop (width < 560px) {
+  .factories .factories-tools { margin: 2px 0; }
+  .factories .factories-tools .btn { min-height: 40px; }
+  .factories .factories-legend summary { padding: 10px 0; }
+  .factories .stat-label { letter-spacing: 0; text-transform: none; font-size: .75rem; }
+  .factories .stat-value { font-size: .85rem; }
+  .factories .plot-head { padding: 8px; }
+  .factories .plot-name { font-size: 1.08rem; }
+  .factories .plot-actions { display: grid; grid-template-columns: 1fr 1.2fr 1.1fr; gap: 4px; }
+  .factories .plot-actions .btn { padding: 4px; font-size: .8rem; height: 100%; }
+  .factories .factories-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .factories .factories-counts .stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding-left: 5px; }
+  .station-select { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 1px; background: var(--hair); }
+  .station-select button:nth-child(3) { border-right: none; }
+  .station-select button { font-size: .78rem; }
+  .station-select button strong { font-size: .88rem; }
+  .factories .plot-free { display: block; }
+  .factories .plot-free .plot-scene { width: 124px; float: right; margin: 10px 10px 0 6px; }
+  .factories .plot-free .plot-body { display: block; }
+  .factories .plot-free .plot-body > * + * { margin-top: 8px; }
+}

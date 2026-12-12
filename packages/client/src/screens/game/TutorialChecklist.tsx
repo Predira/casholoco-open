@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../../hooks/useGame';
 import { getState, pushToast, useApp } from '../../store';
-import { useT } from '../../i18n';
+import { useT, useUiLang } from '../../i18n';
 import { useLearning } from '../../i18n/learning';
 import { useFmt } from '../../fmt';
 import { cx } from '../../util';
@@ -33,17 +33,19 @@ interface Props {
   tab?: TabId;
   /** Opening the report ticks « Lire le bilan »; its Modal handles focus. */
   openQuarterClose?: () => void;
+  readHeadline?: () => void;
 }
 
 /**
  * Checklist « Vos premiers pas » : discrète, fermable, cochée d'après la vue (voir tutorial.ts). Une seule liste, au-dessus
  * de chaque onglet : dépliée sur le journal au premier trimestre et à la première vue après l'arrivée de nouvelles
  * étapes, une ligne ailleurs (titre, progression, prochaine étape et son bouton). Le pliage choisi par le joueur tient
- * d'un onglet à l'autre (le composant reste monté). La partie guidée garde sa liste dépliée.
+ * d'un onglet à l'autre (le composant reste monté). La partie guidée ne montre que la décision suivante tant que la liste reste repliée.
  */
-export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQuarterClose }: Props) {
+export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQuarterClose, readHeadline }: Props) {
   const { view } = useGame();
   const t = useT();
+  const lang = useUiLang();
   const learning = useLearning();
   const fmt = useFmt();
   const state = useApp((s) => s.tutorial);
@@ -116,7 +118,7 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
 
   if (!visible) return null;
 
-  const expanded = guided ? manualOpen ?? true : manualOpen ?? tutorialOpenByDefault(tab, view.turn, grown || fresh);
+  const expanded = guided ? manualOpen === true : manualOpen ?? tutorialOpenByDefault(tab, view.turn, grown || fresh);
   const progress = tutorialProgress(steps);
   const premium = fmt.pct(EMERGENCY_PURCHASE_MARKUP - 1, 0);
   const finished = progress.done === progress.total;
@@ -139,6 +141,17 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
   const open = (step: TutorialStep) => {
     focusAfterTick.current = step.id === 'ownCell' || step.id === 'freeCell' ? step.id : null;
     switch (step.id) {
+      case 'journal':
+        if (readHeadline) return readHeadline();
+        return goTo('journal');
+      case 'adjustment':
+      case 'decisions':
+        if (guided && tab === 'factories') {
+          const settings = document.querySelector<HTMLButtonElement>('[data-open-factory-settings]');
+          if (settings) return settings.click();
+        }
+        if (step.tab) goTo(step.tab);
+        return;
       case 'recap': {
         if (openQuarterClose) openQuarterClose();
         else document.querySelector<HTMLButtonElement>('[data-reopen-quarter-close]')?.click();
@@ -157,10 +170,26 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
         else focusReady();
     }
   };
-  const next = guided ? null : nextTutorialStep(steps);
+  const next = nextTutorialStep(steps);
+  const fr = lang === 'fr';
+  const product = view.companies.find(c => c.controllerId === view.you && c.status === 'active')?.products[0];
+  const supply = product?.private;
+  const estimate = supply?.estimate;
+  const lesson = guided && next && ['comparison','decisions','adjustment'].includes(next.id) && supply && estimate
+    ? (fr ? `Vous proposez ${fmt.lots(supply.stock + supply.production)} pour une demande estimée de ${fmt.lots(estimate.demand)}. ` :
+      `You offer ${fmt.lots(supply.stock + supply.production)} against estimated demand of ${fmt.lots(estimate.demand)}. `) +
+      (supply.stock + supply.production < estimate.demand
+        ? (fr ? 'Produire davantage ou risquer la rupture ?' : 'Make more or risk a shortage?')
+        : (fr ? 'Garder une réserve ou réduire la production ?' : 'Keep a buffer or cut output?')) : null;
+  const stepText = (step: TutorialStep) => step.id === 'bidForm' && view.config.industryRules === 'network'
+    ? { ...text(step), label: fr ? 'Préparer un projet d’usine (facultatif)' : 'Plan a factory (optional)',
+        hint: fr ? 'Une usine construite reste sur sa case. Ouvrir la fiche ne vous engage pas.' : 'Built factories stay on their cells. Opening the form commits nothing.' }
+    : text(step);
+  const focused = guided && !expanded && !!next;
+  const comparing = focused && next?.id === 'comparison' && !!state.seen.factories && tab === 'factories';
 
   return (
-    <aside ref={card} tabIndex={-1} className={cx('tutorial', !expanded && 'collapsed')} aria-label={title}>
+    <aside ref={card} tabIndex={-1} className={cx('tutorial', !expanded && 'collapsed', focused && 'lesson-focus')} aria-label={title}>
       <header className="tutorial-head">
         <button type="button" className="tutorial-toggle" aria-expanded={expanded} onClick={() => setManualOpen(!expanded)}>
           <strong>{title}</strong> <span className="muted small">{t.tutorial.progress(progress.done, progress.total)}</span>
@@ -173,9 +202,9 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
           <p className="tutorial-next small">
             {next ? (
               <>
-                <span>· {t.tutorial.nextStep(text(next).label)}</span>
+                <span>· {t.tutorial.nextStep(stepText(next).label)}</span>
                 <button type="button" className="btn tiny ghost" data-tutorial-next={next.id} onClick={() => open(next)}>
-                  {text(next).go}
+                  {stepText(next).go}
                 </button>
               </>
             ) : finished && <span className="tutorial-done">· {doneText}</span>}
@@ -185,12 +214,12 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
           ✕
         </button>
       </header>
-      {expanded && (
+      {(expanded || focused) && (
         <>
-          <p className="small tutorial-guide">{guided ? learning.intro(view.turn) : t.tutorial.moneyGuide}</p>
+          {!focused && <p className="small tutorial-guide">{guided ? learning.intro(view.turn) : t.tutorial.moneyGuide}</p>}
           <ol className="tutorial-steps">
-            {steps.map((step) => {
-              const txt = text(step);
+            {(focused && next ? [next] : steps).map((step) => {
+              const txt = stepText(step);
               const hint = typeof txt.hint === 'function' ? txt.hint(premium) : txt.hint;
               // Sur le plateau, une étape faite se réduit à son libellé : au deuxième trimestre, la liste a grandi.
               const brief = hex && step.done && !step.skipped;
@@ -204,7 +233,9 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
                       {txt.label}
                       <span className="sr-only"> {step.done ? t.tutorial.stepDone : t.tutorial.stepTodo}</span>
                     </div>
-                    {!brief && <div className="small muted">{step.skipped ? skipText(step.skipped) : hint}</div>}
+                    {!brief && <div className="small muted">{step.skipped ? skipText(step.skipped) : focused && step.id === 'journal' ?
+                      (fr ? 'Quelle nouvelle peut changer vos coûts ou vos ventes ?' : 'Which story could change your costs or sales?')
+                      : focused && lesson ? lesson : hint}</div>}
                     {guided && step.id === 'review' && (
                       <>
                         {comparisons.length > 0 ? (
@@ -224,15 +255,18 @@ export function TutorialChecklist({ goTo, openMapFor, showBoardCell, tab, openQu
                       </button>
                     )}
                     {/* Les réglages proposés peuvent être les bons : les garder coche l'étape, sans rien envoyer. */}
-                    {!guided && step.id === 'decisions' && !step.done && !step.skipped && (
+                    {step.id === 'decisions' && !step.done && !step.skipped && (
                       <button type="button" className="btn tiny ghost" data-tutorial-keep onClick={() => tick('decisions', 'decisions')}>
                         {t.tutorial.keep}
                       </button>
                     )}
                   </div>
-                  {!step.skipped && !brief && (
+                  {focused && step.id === 'journal' ?
+                    <button className="btn tiny ghost" type="button" onClick={() => open(step)}>{fr ? 'À la une' : 'Headline'}</button>
+                  : !step.skipped && !brief && !comparing && (
                     <button type="button" className="btn tiny ghost" onClick={() => open(step)}>
-                      {txt.go}
+                      {guided && tab === 'factories' && (step.id === 'adjustment' || step.id === 'decisions')
+                        ? t.factories.settings : txt.go}
                     </button>
                   )}
                 </li>

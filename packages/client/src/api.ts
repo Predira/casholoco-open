@@ -7,9 +7,10 @@ import { stingsFor } from './audio/catalog';
 import { director } from './audio/director';
 import { setUiLang, t } from './i18n';
 import { enableGuidedTutorial, markTutorial, rememberTutorialForecasts } from './tutorialStore';
-import { isGuidedTutorial } from './tutorial';
+import { isGuidedTutorial, saveTutorial } from './tutorial';
 import { captureTurnStart, flushProductSaves, forgetProductSaves, pruneProductSaves, unsavedProductNames } from './productSaves';
-import { setSoloViewListener, startSolo, resumeSolo, hasSoloSave, getSoloSaveInfo, applySoloAction,
+import { emptyNotebook, observeQuarter, recordOrder, type Notebook } from './notebook';
+import { connectNotebook, restoredNotebook, saveNotes, soloConflict, connectTutorial, restoredTutorial, peekSoloSave, SOLO_SAVE_KEY, setSoloViewListener, startSolo, resumeSolo, applySoloAction,
   advanceSoloTurn, leaveSolo, exportSoloSave, importSoloSave, soloStorageAvailable, getSoloSaveId, type SoloOptions } from './solo/runtime';
 
 export { soloStorageAvailable };
@@ -33,7 +34,7 @@ export function installPeerBackend(backend: PeerBackend | null): void {
 }
 export function receivePeerView(view: PlayerView, roomCode: string): void {
   const changed = getState().session?.roomCode !== roomCode;
-  if (changed) setState(s => ({ view: null, soloVisit: s.soloVisit + 1, turnStart: null, toasts: [], helpOpen: false,
+  if (changed) setState(s => ({ view: null, notebook: emptyNotebook(), soloVisit: s.soloVisit + 1, turnStart: null, toasts: [], helpOpen: false,
     tutorial: { dismissed: false, room: null, seen: {}, completed: null } }));
   setState({ session: { roomCode, playerId: view.you, token: 'peer-local' }, lobby: null,
     connection: 'connected', everConnected: true, rejoining: false });
@@ -51,6 +52,8 @@ let pendingImport = false;
 export function initConnection(): void {
   if (initialized) return;
   initialized = true;
+  connectTutorial(() => getState().tutorial);
+  connectNotebook(room => getState().session?.roomCode === room ? getState().notebook : undefined);
   setSoloViewListener((view) => {
     if (!view) {
       setState({ session: null, view: null, lobby: null, rejoining: false, turnStart: null, helpOpen: false });
@@ -60,7 +63,8 @@ export function initConnection(): void {
     const changingGame = getState().session?.roomCode !== roomCode;
     if (pendingStart || pendingImport || changingGame) {
       forgetProductSaves();
-      setState((s) => ({ view: null, turnStart: null, toasts: [], notice: null, helpOpen: false, clockOffset: null, soloVisit: s.soloVisit + 1 }));
+      const notebook = pendingStart ? { ...emptyNotebook(), personalBest: pendingStart.personalBest } : restoredNotebook() ?? emptyNotebook();
+      setState((s) => ({ view: null, notebook, turnStart: null, toasts: [], notice: null, helpOpen: false, clockOffset: null, soloVisit: s.soloVisit + 1 }));
     }
     if (pendingStart) {
       setState({ tutorial: { dismissed: false, room: null, seen: {}, completed: null } });
@@ -68,8 +72,15 @@ export function initConnection(): void {
     setState({ session: { roomCode, playerId: view.you, token: 'local' },
       lobby: null, rejoining: false, connection: 'connected', everConnected: true, notice: null });
     if (pendingStart?.guided) enableGuidedTutorial(roomCode);
-    if (pendingStart || pendingImport) setUiLang(view.config.lang ?? 'fr');
+    if (!pendingStart && (pendingImport || changingGame)) {
+      const tutorial = restoredTutorial();
+      if (tutorial && (pendingImport || getState().tutorial.room !== roomCode)) {
+        setState({ tutorial });
+        saveTutorial(tutorial);
+      }
+    }
     receiveView(view);
+    if (pendingStart) saveNotes();
   });
   setState({ connection: 'connected', everConnected: true, rejoining: false, resumable: null });
 }
@@ -84,50 +95,81 @@ export interface StartSoloGameOptions {
   totalTurns: 8 | 12 | 16 | 20 | 24;
   lang: Lang;
   guided?: boolean;
+  personalBest?: number;
+  mixed?: boolean;
+  seed?: number;
+  lineup?: number[];
 }
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : t().api.refused;
 }
-export async function startSoloGame(options: StartSoloGameOptions): Promise<SimpleAck> {
-  initConnection();
-  mock = null;
-  pendingStart = options;
+function locked<T>(task: () => T): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks) return navigator.locks.request(SOLO_SAVE_KEY, task);
+  return Promise.resolve(task());
+}
+
+// Allow at least one paint before a costly simulation, including on slow mobile devices.
+async function compute<T>(work: 'start' | 'resume' | 'close', task: () => T, failure: T): Promise<T> {
+  if (getState().soloWork) return failure;
+  const visit = getState().soloVisit;
+  setState({ soloWork: work });
   try {
+    if (typeof requestAnimationFrame === 'function') await new Promise<void>(resolve => {
+      const timeout = setTimeout(resolve, 120);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timeout); resolve(); }));
+    });
+    return await locked(() => visit === getState().soloVisit ? task() : failure);
+  } finally { setState({ soloWork: null }); }
+}
+
+function openGame(work: 'start' | 'resume', task: () => SimpleAck): Promise<SimpleAck> {
+  initConnection();
+  const fail = { ok: false, error: t().api.refused };
+  const expected = exportSoloSave();
+  return compute<SimpleAck>(work, () => {
+    if (work === 'start' && (soloConflict() || exportSoloSave() !== expected)) {
+      return { ok: false, error: getState().lang === 'fr' ? 'La sauvegarde a changé. Vérifiez la partie proposée.' : 'The save changed. Check the game now on offer.' };
+    }
+    mock = null;
+    try { return task(); }
+    catch (error) { return { ok: false, error: errorMessage(error) }; }
+    finally { pendingStart = null; pendingImport = false; }
+  }, fail).catch(error => ({ ok: false, error: errorMessage(error) }));
+}
+
+export function startSoloGame(options: StartSoloGameOptions): Promise<SimpleAck> {
+  return openGame('start', () => {
+    pendingStart = options;
     startSolo({ ...options, name: options.playerName });
     return { ok: true };
-  } catch (error) { return { ok: false, error: errorMessage(error) }; }
-  finally { pendingStart = null; }
+  });
 }
-export function hasSavedSoloGame(): boolean { return hasSoloSave(); }
-export function getSavedSoloGameInfo() { return getSoloSaveInfo(); }
-export async function resumeSoloGame(): Promise<SimpleAck> {
-  initConnection();
-  const info = getSoloSaveInfo();
-  if (!info) return { ok: false, error: getState().lang === 'fr' ? 'Aucune sauvegarde valide à reprendre.' : 'No valid saved game to resume.' };
-  mock = null;
-  setUiLang(info.lang);
-  try { return resumeSolo() ? { ok: true } : { ok: false, error: t().api.refused }; }
-  catch (error) { return { ok: false, error: errorMessage(error) }; }
+export function hasSavedSoloGame(): boolean { return peekSoloSave() !== null; }
+export function getSavedSoloGameInfo() { return peekSoloSave(); }
+export function resumeSoloGame(): Promise<SimpleAck> {
+  return openGame('resume', () => resumeSolo() ? { ok: true } :
+    { ok: false, error: getState().lang === 'fr' ? 'Aucune sauvegarde valide à reprendre.' : 'No valid saved game to resume.' });
 }
 export function exportSoloGame(): string | null { return exportSoloSave(); }
-export async function importSoloGame(text: string): Promise<SimpleAck> {
-  initConnection();
-  pendingImport = true;
-  try {
+export function importSoloGame(text: string): Promise<SimpleAck> {
+  return openGame('start', () => {
+    pendingImport = true;
     const result = importSoloSave(text, getState().lang);
-    if (!result.ok) return { ok: false, error: result.message };
-    if (result.view) setUiLang(result.view.config.lang ?? 'fr');
-    return { ok: true };
-  } catch (error) { return { ok: false, error: errorMessage(error) }; }
-  finally { pendingImport = false; }
+    return result.ok ? { ok: true } : { ok: false, error: result.message };
+  });
 }
 export function changeLang(lang: Lang): void { setUiLang(lang); }
-export function leaveRoom(): void {
+export async function leaveRoom(): Promise<void> {
   if (peerBackend) { peerBackend.leave(); return; }
-  forgetProductSaves();
-  mock = null;
-  leaveSolo();
-  setState({ session: null, view: null, lobby: null, rejoining: false, helpOpen: false, turnStart: null, toasts: [] });
+  const visit = getState().soloVisit;
+  await locked(() => {
+    if (getState().soloVisit !== visit) return;
+    if (!mock) saveNotes();
+    forgetProductSaves();
+    mock = null;
+    leaveSolo();
+    setState({ session: null, view: null, lobby: null, rejoining: false, helpOpen: false, turnStart: null, toasts: [] });
+  });
 }
 
 export function receiveView(view: PlayerView): void {
@@ -140,11 +182,17 @@ export function receiveView(view: PlayerView): void {
   const turnStart = captureTurnStart(st.turnStart, room, view);
   // Échecs d'enregistrement des fiches refermées devenus sans objet (produit perdu, réglage changé ailleurs…).
   pruneProductSaves(room, view);
-  setState({ view, clockOffset, turnStart });
+  setState({ view, clockOffset, turnStart, notebook: observeQuarter(st.notebook, view) });
   rememberTutorialForecasts(view);
   if (prev) notifyViewChanges(prev, view);
   // Jingle au lancement, journal à chaque trimestre, ponctuation des coups qui touchent le joueur, fanfare de fin.
   director.playStings(stingsFor(prev, view, fromLobby));
+}
+
+export function updateNotebook(notebook: Notebook): void {
+  const visit = getState().soloVisit;
+  setState({ notebook });
+  if (!peerBackend && !mock) void locked(() => { if (getState().soloVisit === visit) saveNotes(); });
 }
 
 export async function sendAction(action: Action, opts?: { quiet?: boolean }): Promise<ActionResult> {
@@ -156,7 +204,13 @@ export async function sendAction(action: Action, opts?: { quiet?: boolean }): Pr
   const previousProduction = action.type === 'setProductDecisions'
     ? state.view?.companies.find((c) => c.id === action.companyId)?.products.find((p) => p.id === action.productId)?.private?.production
     : undefined;
-  const r = peerBackend ? await peerBackend.action(action, turn) : mock ? mock.action(action, turn) : await applySoloAction(action, turn);
+  const r: ActionResult = peerBackend ? await peerBackend.action(action, turn) : mock ? mock.action(action, turn) : await locked(() =>
+    getState().soloVisit !== state.soloVisit || getState().soloWork ? { ok: false, message: t().api.refused } : applySoloAction(action, turn));
+  const current = getState();
+  if (r.ok && state.view && current.view && state.soloVisit === current.soloVisit) {
+    const notes = recordOrder(current.notebook, action, state.view, current.view, r.cashChange);
+    if (notes !== current.notebook) updateNotebook(notes);
+  }
   if (!r.ok || !opts?.quiet) pushToast(r.ok ? 'good' : 'bad', r.message);
   // L'accusé d'un ancien trimestre/salon ne coche pas les étapes de la nouvelle vue.
   if (r.ok && action.type === 'setProductDecisions' && getState().view?.turn === turn &&
@@ -176,7 +230,8 @@ async function closeSoloTurn(ready: boolean, turn?: number): Promise<boolean> {
   }
   if (!ready) return true;
   if (mock) { mock.ready(ready); return true; }
-  const result = advanceSoloTurn(turn);
+  if (getState().soloWork) return false;
+  const result = await compute<ActionResult>('close', () => advanceSoloTurn(turn), { ok: false, message: t().api.refused });
   if (!result.ok) pushToast('bad', result.message);
   return result.ok;
 }

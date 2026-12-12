@@ -1187,6 +1187,8 @@ export interface ArticleEvent {
 }
 
 export interface Article {
+  /** Index in the previous issue, only on the matching story once it actually goes to print. */
+  followsRumor?: number;
   id: Id;
   title: string;
   body: string;
@@ -1353,7 +1355,9 @@ export type Action =
   | { type: 'bidLand'; companyId: Id; hexId: Id; bid: number }
   | { type: 'sellLand'; companyId: Id; hexId: Id }
   | { type: 'buildFactory'; companyId: Id; productId: Id; hexId: Id; bid?: number }
-  | { type: 'buyCommodity'; companyId: Id; commodityId: CommodityId; lots: number }
+  | { type: 'buyCommodity'; companyId: Id; commodityId: CommodityId; lots: number;
+      /** Optional quote guards. A stale order is refused before any cash, stock or price change. */
+      expectedPrice?: number; expectedCash?: number }
   | { type: 'sellCommodity'; companyId: Id; commodityId: CommodityId; lots: number }
   | { type: 'takeLoan'; companyId: Id; amount: number }
   | { type: 'repayLoan'; companyId: Id; amount: number }
@@ -1375,6 +1379,8 @@ export type ActionType = Action['type'];
 
 export interface ActionResult {
   ok: boolean;
+  /** Flux signé de cet ordre immédiat, renvoyé au seul donneur d’ordre. */
+  cashChange?: number;
   /** Message en français, satirique si possible, affiché en toast. */
   message: string;
 }

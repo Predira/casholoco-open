@@ -1,0 +1,41 @@
+.personal-column { padding:12px; background:#e9efdf; border:1px solid #00645859; border-top:4px solid var(--petrol); text-align:left; overflow-wrap:anywhere; }
+.personal-column .rubric { color:var(--petrol); }
+.personal-column p, .personal-column small { font: .85rem/1.45 var(--sans); margin:7px 0; text-align:left; }
+.personal-column .column-related { font: italic 1.08rem/1.18 var(--serif); }
+.column-money, .pot-scores { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:9px 0; }
+.column-money span, .pot-scores span { display:grid; font:600 .75rem var(--sans); color:var(--ink-2); }
+.column-money b { font:bold 1.25rem var(--serif); color:var(--petrol); }
+.column-close, .rumor-result, .side-goal { margin-top:12px; border-top:1px solid #21443e50; padding:10px 0 0; }
+.side-goal h4, .rumor-result h4 { margin:0; font:bold 1.05rem var(--serif); }
+.rumor-choices { display:flex; flex-wrap:wrap; gap:4px; padding:6px 0; }
+.rumor-choices button[aria-pressed=true] { color:white; background:var(--petrol); }
+.personal-column .btn, .rumor-choices .btn { min-height:36px; margin-right:4px; white-space:normal; }
+.notebook-page { margin:8px 0; overflow-wrap:anywhere; }
+.personal-column summary, .notebook-page summary { margin:8px 0; cursor:pointer; font:650 .83rem var(--sans); color:var(--petrol); }
+.notebook-page h3 { margin:6px 0; }
+.notebook-page section { margin-top:12px; }
+.notebook-page section h4 { margin:0; }
+.receipt-book { padding:10px; background:var(--card); border:1px solid var(--hair); font:.84rem var(--sans); margin:8px 0; }
+.receipt-book h4 { margin:0 0 4px; }
+.receipt-book > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; border-top:1px dotted var(--hair); padding:6px 0; }
+.receipt-book strong { white-space:nowrap; }
+.souvenir { margin:20px auto; }
+.souvenir-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.souvenir-grid button { display:flex; flex-direction:column; gap:10px; text-align:left; background:var(--card); padding:16px; border:1px solid var(--hair); box-shadow:3px 3px var(--hair); cursor:pointer; font:1rem/1.33 var(--serif); }
+.souvenir-grid button:hover { border-color:var(--petrol); }
+.souvenir-grid small { color:var(--petrol); font:700 .8rem var(--sans); }
+.souvenir-grid strong { font-size:1.16rem; }
+.end-replay { padding:14px; display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin:16px 0; background:#e4ecdf; }
+.end-replay p { flex:1 0 100%; margin:0; text-align:center; }
+@media(max-width:700px) {
+  .souvenir-grid { grid-template-columns:1fr; }
+  .personal-column .btn, .rumor-choices .btn, .rumors .btn { min-height:44px; }
+  .notebook-page summary, .personal-column summary { padding:8px 0; }
+}
+
+.jump-logbook.btn { display:none; }
+.personal-column { scroll-margin-block-start:calc(var(--topbar-h, 100px) + var(--tabs-h, 0px) + 12px); }
+.factories > .side-goal { background:var(--paper-2); padding:14px; overflow-wrap:anywhere; }
+.factories > .side-goal .btn { white-space:normal; min-height:40px; }
+.factories > .side-goal .pot-scores { max-width:400px; }
+@media (max-width: 840px) { .jump-logbook.btn { display:block; min-height:40px; margin:8px 0 12px; } }

@@ -19,7 +19,7 @@
  * Règles de confidentialité : aucune lecture directe des données privées ici — `ownProduct`/`isOwn` de
  * ./privacy, puis DÉSTRUCTURATION (vérifié par test/city.test.ts).
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CityId, CommodityId, CompanyView, PlayerView, ProductView, SectorId, ZoneId } from '@muchomoney/core';
 import { CITIES, COMMODITY_IDS, DEFAULT_ZONE, SECTORS, roadRoute, zoneOf } from '@muchomoney/core';
 import { useGame } from '../../../hooks/useGame';
@@ -70,6 +70,7 @@ import { CommodityGlyph, COMMODITY_GLYPH, DepositSheet, ZoneSheet, kmLabel, rich
 import { deliveredLotPrice, extractionCostNow } from '../../../transport';
 import { FreightDetails } from '../../../components/FreightDetails';
 import { currentProductFreight } from './freight';
+import { AtlasNetwork } from './AtlasNetwork';
 import { isOwn, ownProduct } from './privacy';
 import { Port } from './Port';
 import { buildMapFlowModel, type FlowMode } from './mapFlows';
@@ -364,9 +365,9 @@ const CitiesLayer = memo(function CitiesLayer({
         return (
           <g key={c.id} data-map-selection={sel || undefined} {...pressable(zoneAria(name), () => onOpenZone(c.id as ZoneId))}>
             <title>{cityTip(name, share)}</title>
-            <rect x={side === 'r' ? x - r - 6 : tx - 96} y={y - r - 8} width={r + 6 + 102} height={2 * r + 26} fill="transparent" />
-            <circle cx={x} cy={y} r={r} fill={sel ? INK : INK2} stroke={sel ? DOWN : INK} strokeWidth={sel ? 3 : 1} />
-            <circle cx={x} cy={y} r={r * 0.62} fill="none" stroke={PAPER} strokeWidth={0.8} strokeDasharray="2 2" />
+            <circle cx={x} cy={y} r={r + 4} fill="transparent" />
+            <circle cx={x} cy={y} r={r} fill={sel ? DOWN : '#164940'} stroke={INK} strokeWidth={sel ? 2 : 1} />
+            <path transform={`translate(${x} ${y}) scale(${r / 12})`} d="M-9 5V-2H-5V5H-3V-7H3V5H5V-4H9V5H10V7H-10V5Z" fill={PAPER} />
             <text x={tx} y={ty - 1} fontSize={small ? 9.5 : 12} fontWeight={700} fill={INK} textAnchor={anchor} className="map-serif" paintOrder="stroke" stroke={LAND} strokeWidth={3}>
               {name}
             </text>
@@ -417,7 +418,7 @@ export interface FactoryIcon {
 export function factoryIconLayout(proj: MapScale, small: boolean, factories: FactoryMark[], cities: CityNode[], zones: ZoneNode[]): FactoryIcon[] {
   const byZone = new Map<ZoneId, FactoryMark[]>();
   for (const f of factories) byZone.set(f.zoneId, [...(byZone.get(f.zoneId) ?? []), f]);
-  const sq = small ? 9 : 12;
+  const sq = small ? 11 : 14;
   return [...byZone.entries()].flatMap(([zoneId, list]) => {
     const z = zones.find((q) => q.id === zoneId);
     if (!z) return [];
@@ -482,6 +483,7 @@ const FactoriesLayer = memo(function FactoriesLayer({
           <g key={f.productId} opacity={faded ? 0.3 : 1} {...pressable(`${f.productName} (${f.companyName})`, () => onSelect(f))}>
             <title>{`${f.productName} (${f.companyName})`}</title>
             <rect x={x0 - 4} y={y0 - 4} width={sq + 8} height={sq + 8} fill="transparent" />
+            {f.mine && <rect x={x0 - 2} y={y0 - 2} width={sq + 4} height={sq + 4} fill="#fff9dc" stroke={DOWN} strokeWidth={1.5} />}
             <path
               d={`M${x0} ${y0 + sq} V${y0 + sq * 0.38} l${sq / 3} ${-sq * 0.3} v${sq * 0.3} l${sq / 3} ${-sq * 0.3} v${sq * 0.3} l${sq / 3} ${-sq * 0.3} V${y0 + sq} z`}
               fill={f.color ?? AUTOPILOT}
@@ -489,6 +491,7 @@ const FactoriesLayer = memo(function FactoriesLayer({
               strokeWidth={f.mine ? 2.2 : 0.8}
               strokeLinejoin="round"
             />
+            <path transform={`translate(${x0} ${y0}) scale(${sq / 12})`} d="M2 7h2M5 7h2M8 7h2" stroke={PAPER} strokeWidth="1.5" />
           </g>
         );
       })}
@@ -558,6 +561,7 @@ export function initialSheet(view: PlayerView, intent: MapIntent | null | undefi
 const keyOfRef = (r: ValueReference | null): string => (r === null ? '' : r.kind === 'product' ? `product:${r.productId}` : `launch:${r.sectorId}`);
 
 interface Props {
+  children?: ReactNode;
   /** Entreprise sélectionnée dans le jeu : c'est elle qui agit sur la carte si le joueur la dirige. */
   company: CompanyView | null;
   onSelect: (id: string) => void;
@@ -573,7 +577,7 @@ interface Props {
   onToggleStill: () => void;
 }
 
-export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProductId, onSelectProduct, intent, frozen, onToggleStill }: Props) {
+export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProductId, onSelectProduct, intent, frozen, onToggleStill, children }: Props) {
   const { view, me } = useGame();
   const t = useT();
   const uiLang = useUiLang();
@@ -601,6 +605,7 @@ export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProduc
     if (intent?.kind === 'move') return `product:${intent.productId}`;
     return selectedProduct ? `product:${selectedProduct.id}` : null;
   });
+  const wide = useMediaQuery('(min-width: 960px)');
   const [sheet, setSheet] = useState<SheetState | null>(() => initialSheet(view, intent, acting, selectedProduct));
   // A tracked reference drives both lens and flows unless comparison is explicitly enabled.
   const [flowMode, setFlowMode] = useState<FlowMode>('off');
@@ -615,7 +620,6 @@ export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProduc
   const shownFilter: MapFilter = lens === 'value' && !flowsOn ? 'all' : filter;
 
   // Mesures : la colonne carte (largeur du SVG) ; deux colonnes dès 960 px de fenêtre (la requête de styles.css).
-  const wide = useMediaQuery('(min-width: 960px)');
   const [mapRef, mapW] = useElementWidth<HTMLDivElement>(880);
   const [viewRef, inView] = useInView<HTMLDivElement>();
   const proj = useMemo(() => mapScale(Math.max(280, mapW), MAP_VIEW), [mapW]);
@@ -795,15 +799,20 @@ export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProduc
   }, [network, deposits, view]);
   // Au dernier trimestre le moteur refuse les enchères : la section ne s'affiche plus.
   const lastTurn = view.turn >= view.config.totalTurns;
+  const tracked = trackedRef?.kind === 'product' && network.find(({ product }) => product.id === trackedRef.productId);
+  const overview = tracked ? <AtlasNetwork key={tracked.product.id} view={view} company={tracked.company} product={tracked.product}
+    mobile={!wide} onZone={openZone} onPort={goPort} /> : null;
 
   return (
     <>
       <div ref={viewRef} className={cx('city', 'map', still && 'city-still', paused && 'city-paused')}>
-        <MapWorkspace selectedKey={sheet ? sheetTitle : null} selectionToken={selectionToken}
+        <MapWorkspace className="map-atlas" fitOnFirstVisit selectedKey={sheet ? sheetTitle : overview ? 'network' : null} selectionToken={selectionToken}
           preserveFormScroll={Boolean(intent && selectionToken === 0)}
           foldLabel={workspaceText.foldSheet} reopenLabel={workspaceText.reopenSheet}
           wholeLabel={workspaceText.wholeCountry} enlargeLabel={workspaceText.enlargeMap}
-          sheet={wide && sheetBody ? <div className="map-sheet-card">{sheetBody}</div> : null}
+          sheet={wide ? sheetBody ? <div className="map-sheet-card">
+            {overview && <button type="button" className="btn tiny ghost" onClick={closeSheet}>‹ {car.networkTitle}</button>}
+            {sheetBody}</div> : overview : null}
           toolbar={<>
             {acting && <div className="map-company-header">
               <span>{m.actingCompany(acting.name)}</span><strong>{workspaceText.companyCash(fmt.money(acting.cash))}</strong>
@@ -904,6 +913,7 @@ export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProduc
                 )}
               </BaseMap>
             </div>
+            {!wide && overview}
         </MapWorkspace>
         {flowModel && (
           <MapFlowDetail model={flowModel} mode={flowMode} onOpenFactory={onOpenFactory}
@@ -911,6 +921,7 @@ export function MapView({ company, goTo, onSelect, onOpenFactory, selectedProduc
             onOpenReport={flowCompany?.reports.length ? (companyId) => setReportId(companyId) : undefined} />
         )}
 
+        {children}
         {/* Le carnet : alternative accessible de la carte, chaque ligne ouvre la même fiche. */}
         <section className="map-carnet">
           <div className="map-carnet-col">

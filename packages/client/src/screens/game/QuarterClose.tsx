@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { hexPlaceLabel, type CloseRecap, type CloseRecapFact, type PlayerView } from '@muchomoney/core';
 import { Modal } from '../../components/Modal';
 import { useFmt } from '../../fmt';
@@ -9,6 +9,8 @@ import { navigationDetailsMessages } from '../../i18n/navigationDetails';
 import { displayedFortuneBalances, displayedFortuneBreakdown, latestCloseRecap, recapBids, type RecapBid } from './closeRecap';
 import type { TabId } from '../GameScreen';
 import type { MapIntent } from './mapIntent';
+import { ForecastReview, NextAction, ScoreStory } from './quarterly/Highlights';
+import { readingText } from './quarterly/readingText';
 import { ReportTable } from './ReportTable';
 import './quarterClose.css';
 import './navigationDetails.css';
@@ -44,6 +46,7 @@ export function QuarterClose({ open, onClose, disableAutoOpen, onDisableAutoOpen
   const roomLang = useRoomLang();
   const uiLang = useUiLang();
   const text = quarterCloseMessages(uiLang);
+  const reading = readingText(uiLang);
   const labels = navigationDetailsMessages(uiLang);
   const recap = latestCloseRecap(view);
   const [reportId, setReportId] = useState<string | null>(null);
@@ -56,11 +59,16 @@ export function QuarterClose({ open, onClose, disableAutoOpen, onDisableAutoOpen
   const worth = Math.round(recap.netWorth) || 0;
   const change = beforeWorth === undefined ? undefined : worth - (Math.round(beforeWorth) || 0);
   const balances = fortune ? displayedFortuneBalances(fortune, recap.netWorth) : undefined;
-  const wholeMoney = (n: number) => fmt.money(Math.round(n) || 0, 'exact');
-  // Des lots entiers, comme partout ailleurs dans le jeu.
-  const lotsText = (n: number) => fmt.int(Math.round(n));
+  const lotsText = fmt.num;
   const rawBreakdown = recap.breakdown ?? fortune?.breakdown;
   const breakdown = change === undefined || !rawBreakdown ? undefined : displayedFortuneBreakdown(change, rawBreakdown);
+  const maxMovement = breakdown ? Math.max(1, Math.abs(breakdown.sharePrices), Math.abs(breakdown.dividendsAndBonuses),
+    Math.abs(breakdown.personalCosts), Math.abs(breakdown.otherMovements)) : 1;
+  const movement = (amount: number): CSSProperties => ({
+    '--recap-fill': Math.abs(amount) / maxMovement * 50 + '%',
+    '--recap-offset': 50 + Math.min(0, amount / maxMovement * 50) + '%',
+    '--recap-color': amount < 0 ? 'var(--down)' : 'var(--up)',
+  } as CSSProperties);
   const bids = recapBids(view, recap);
   const settlements = recap.settlements;
   const companyName = (id: string) => view.companies.find((c) => c.id === id)?.name ?? t.common.unknown;
@@ -126,12 +134,22 @@ export function QuarterClose({ open, onClose, disableAutoOpen, onDisableAutoOpen
     {open && <Modal title={text.title(date)} onClose={onClose} wide>
       <div className="quarter-close" data-quarter-close>
         <section aria-label={text.fortuneTitle} data-recap-block="fortune">
-          <h2>{text.fortuneTitle}</h2>
+          <div className="recap-eyebrow"><h2>{text.fortuneTitle}</h2><span>{text.frozen}</span></div>
           <dl className="quarter-close-numbers">
             <div><dt>{text.fortune}</dt><dd>{fmt.money(worth)}</dd></div>
             {change !== undefined && <div><dt>{recap.previousNetWorth === undefined ? text.openingChange : text.change}</dt><dd className={change < 0 ? 'down' : 'up'}>{fmt.signedMoney(change, 'exact')}</dd></div>}
           </dl>
-          {fortune ? <>
+          <ScoreStory recap={recap} change={change} breakdown={breakdown} />
+          {breakdown && <dl className="quarter-close-breakdown">
+            <div style={movement(breakdown.sharePrices)}><dt>{text.sharePrices}</dt><dd>{fmt.signedMoney(breakdown.sharePrices, 'exact')}</dd></div>
+            <div style={movement(breakdown.dividendsAndBonuses)}><dt>{text.dividendsAndBonuses}</dt><dd>{fmt.signedMoney(breakdown.dividendsAndBonuses, 'exact')}</dd></div>
+            <div style={movement(breakdown.personalCosts)}><dt>{text.personalCosts}</dt><dd>{fmt.signedMoney(breakdown.personalCosts, 'exact')}</dd></div>
+            <div style={movement(breakdown.otherMovements)}><dt>{text.otherMovements}<small>{text.otherMovementsHint}</small></dt><dd>{fmt.signedMoney(breakdown.otherMovements, 'exact')}</dd></div>
+          </dl>}
+          <NextAction view={view} recap={recap} onProduct={(id, pid) => navigate(() => openFactory(id, pid))}
+            onReturn={goTo ? () => navigate(() => goTo('company')) : undefined} />
+          {fortune ? <details className="recap-accounts">
+            <summary>{reading.detail}</summary>
             <dl className="quarter-close-balances">
               <div><dt>{text.cash}</dt><dd>{transition(fortune.cashBefore, fortune.cashAfter, fmt.money)}</dd></div>
               <div><dt>{text.portfolio}</dt><dd>{transition(fortune.portfolioBefore, fortune.portfolioAfter, fmt.money)}</dd></div>
@@ -154,13 +172,7 @@ export function QuarterClose({ open, onClose, disableAutoOpen, onDisableAutoOpen
                 .filter(([, amount]) => amount !== undefined && amount !== 0).map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{fmt.money(amount!)}</dd></div>)}
             </dl>
             {beforeWorth === recap.netWorth && <p className="small muted">{text.quietFortune}</p>}
-          </> : <p className="small muted">{text.oldDetails}</p>}
-          {breakdown && <dl className="quarter-close-breakdown">
-            <div><dt>{text.sharePrices}</dt><dd>{fmt.signedMoney(breakdown.sharePrices, 'exact')}</dd></div>
-            <div><dt>{text.dividendsAndBonuses}</dt><dd>{fmt.signedMoney(breakdown.dividendsAndBonuses, 'exact')}</dd></div>
-            <div><dt>{text.personalCosts}</dt><dd>{fmt.signedMoney(breakdown.personalCosts, 'exact')}</dd></div>
-            <div><dt>{text.otherMovements}<small>{text.otherMovementsHint}</small></dt><dd>{fmt.signedMoney(breakdown.otherMovements, 'exact')}</dd></div>
-          </dl>}
+          </details> : <p className="small muted">{text.oldDetails}</p>}
         </section>
         <section data-recap-block="companies" aria-label={text.companiesTitle}>
           <h2>{text.companiesTitle}</h2>
@@ -170,16 +182,20 @@ export function QuarterClose({ open, onClose, disableAutoOpen, onDisableAutoOpen
                 <button type="button" className="btn tiny ghost" aria-label={text.reportAria(company.companyName)} onClick={() => showReport(company.companyId)}>{text.report}</button>}
             </div>
             {company.report && <>
+              <div className="recap-company-totals">
+                <p className="quarter-close-profit">{text.netProfit}{text.sep}<strong className={company.report.netProfit < 0 ? 'down' : 'up'}>{fmt.signedMoney(company.report.netProfit)}</strong></p>
+                <p>{reading.cash}{text.sep}<strong>{fmt.money(company.report.cashEnd)}</strong></p>
+              </div>
               <div className="quarter-close-table-wrap"><table className="quarter-close-products">
                 <thead><tr>{[text.productColumn, text.soldDemand, text.averagePrice, text.revenue, text.margin, text.stockLeft, text.spoiled].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
                 <tbody>{company.report.products.map((product) => <tr key={product.productId}>
                   <th scope="row">{hasProduct(company.companyId, product.productId) ? <button type="button" className="quarter-close-product-link" aria-label={text.productAria(product.name) + (product.hexId ? ` · ${product.hexId}` : '')} onClick={() => navigate(() => openFactory(company.companyId, product.productId))}>{product.name}{product.hexId && ` · ${product.hexId}`}</button> : product.name + (product.hexId ? ` · ${product.hexId}` : '')}</th>
-                  <td>{lotsText(product.sold)} / {product.demand === undefined ? '—' : lotsText(product.demand)}</td>
-                  <td>{product.averagePrice === undefined ? '—' : fmt.lotPrice(product.averagePrice)}</td><td>{fmt.money(product.revenue)}</td>
-                  <td>{product.margin === undefined ? '—' : fmt.signedMoney(product.margin)}</td><td>{product.stockLeft === undefined ? '—' : lotsText(product.stockLeft)}</td><td>{product.spoiled === undefined ? '—' : lotsText(product.spoiled)}</td>
+                  <td data-label={text.soldDemand}>{lotsText(product.sold)} / {product.demand === undefined ? '—' : lotsText(product.demand)}</td>
+                  <td data-label={text.averagePrice}>{product.averagePrice === undefined ? '—' : fmt.lotPrice(product.averagePrice)}</td><td data-label={text.revenue}>{fmt.money(product.revenue)}</td>
+                  <td data-label={text.margin}>{product.margin === undefined ? '—' : fmt.signedMoney(product.margin)}</td><td data-label={text.stockLeft}>{product.stockLeft === undefined ? '—' : lotsText(product.stockLeft)}</td><td data-label={text.spoiled}>{product.spoiled === undefined ? '—' : lotsText(product.spoiled)}</td>
                 </tr>)}</tbody>
               </table></div>
-              <p className="quarter-close-profit">{text.netProfit}{text.sep}<strong className={company.report.netProfit < 0 ? 'down' : 'up'}>{fmt.signedMoney(company.report.netProfit)}</strong></p>
+              <ForecastReview company={company} turn={recap.turn} />
             </>}
             {!company.report && <p className="small muted">{text.quietCompany}</p>}
             <ul className="quarter-close-lines">

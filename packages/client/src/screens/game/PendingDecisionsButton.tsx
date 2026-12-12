@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { hexPlaceLabel } from '@muchomoney/core';
+import { MaterialQuoteButton } from './MaterialQuoteButton';
+import { Receipts } from './Notebook';
 import { useGame } from '../../hooks/useGame';
 import { useContent, useRoomLang, useT } from '../../i18n';
 import { useFmt } from '../../fmt';
@@ -30,6 +32,7 @@ export function PendingDecisionsPanel({ openMapFor, goTo, onNavigate }: Decision
       : bid!.kind === 'launch' ? d.launch(name, place) : bid!.kind === 'move' ? d.move(name, place) : d.startup(name, place);
   };
   return <div className="pending-decisions-content">
+    <Receipts turn={view.turn} />
     <h3>{d.committed}</h3>
     {model.items.length === 0 && model.received.length === 0 && model.lostControl.length === 0 && <p className="small muted">{d.empty}</p>}
     {model.groups.filter((g) => g.items.length > 0).map((group) => {
@@ -67,6 +70,7 @@ export function PendingDecisionsPanel({ openMapFor, goTo, onNavigate }: Decision
         <ul className="small">{group.paid.map((item) => <li key={item.key}>{item.kind === 'launch' ? d.paidLaunch(item.product.name) : d.paidCapacity(item.product.name, fmt.lots(item.lots ?? 0))}</li>)}</ul>
       </div>)}
     </section>}
+    {operating.map(({ company }) => <MaterialQuoteButton key={company.id} companyId={company.id} showCompany />)}
     <details className="pending-saved">
       <summary>{d.saved}</summary>
       <p className="small muted">{d.savedNote}</p>
@@ -101,6 +105,8 @@ export function PendingDecisionsButton({ openMapFor, goTo }: DecisionNavigation)
     if (!open) return;
     panel.current?.focus();
     const outside = (event: Event) => {
+      // A quote is rendered through a modal portal. Keep it mounted until it is dismissed.
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
     };
     const escape = (event: KeyboardEvent) => {

@@ -6,8 +6,7 @@ import { AmountForm } from '../../components/AmountForm';
 import { ConfirmModal } from '../../components/Modal';
 import { InfoTip } from '../../components/bits';
 import {
-  CEO_BONUS_SCANDAL_PER_TRANCHE,
-  CEO_BONUS_TRANCHE_PCT,
+  bonusImpact,
   FLOAT_MIN_PCT,
   MAX_ACTIVE_PRODUCTS_MERGED,
   floatMinBuybackMax,
@@ -40,7 +39,8 @@ export function FinancePanel({ company }: { company: CompanyView }) {
   const { view, me, myCompanies, playerName } = useGame();
   const t = useT();
   const fmt = useFmt();
-  const copy = uiDecisionCopy(useUiLang());
+  const lang = useUiLang();
+  const copy = uiDecisionCopy(lang);
   const f = t.finance;
   const priv = company.private;
   const [confirm, setConfirm] = useState<'pill' | 'merge' | null>(null);
@@ -157,8 +157,19 @@ export function FinancePanel({ company }: { company: CompanyView }) {
           danger
           disabledReason={justFounded ? f.bonusJustFounded : priv && priv.maxBonus <= 0 ? f.bonusCap : null}
           info={(amount) => {
-            const tranches = cash > 0 ? amount / (cash * CEO_BONUS_TRANCHE_PCT) : 0;
-            return <>{f.bonusInfo(Math.round(tranches * CEO_BONUS_SCANDAL_PER_TRANCHE * (company.scandalMultiplier ?? 1)))}</>;
+            const effect = bonusImpact(company, me.id, amount);
+            const fr = lang === 'fr';
+            return <div className="bonus-impact">
+              <strong>{fr ? 'Votre score immédiat' : 'Your immediate score'} {fmt.signedMoney(effect.gain,2)}</strong>
+              <dl>
+                <div><dt>{fr ? 'Votre compte' : 'Your cash'}</dt><dd>{fmt.signedMoney(amount)}</dd></div>
+                <div><dt>{fr ? 'Vos actions' : 'Your shares'} · {fmt.pct(holdingPct(company,me.id),1)}</dt><dd>{fmt.signedMoney(effect.portfolio,2)}</dd></div>
+                <div><dt>{fr ? 'Cours après versement' : 'Price after bonus'}</dt><dd>{fmt.sharePrice(effect.price)}</dd></div>
+                <div><dt>{company.name}</dt><dd>{fmt.signedMoney(-amount)}</dd></div>
+              </dl>
+              <span>{f.bonusInfo(Math.round(effect.scandal))}</span>{' '}
+              {fr ? 'Le prochain cours dépendra aussi du marché.' : 'The market can still move the next price.'}
+            </div>;
           }}
           after={(a) => t.form.cashAfter(fmt.money(company.cash - a))}
           onSubmit={(amount) => sendAction({ type: 'ceoBonus', companyId: company.id, amount })}
